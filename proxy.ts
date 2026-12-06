@@ -1,10 +1,32 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
+// Endereços da Ápice (ex.: apice-gestao.vercel.app ou um domínio próprio). Neles só existe o formulário:
+// a raiz mostra /aplicar e qualquer outra tela do sistema de pedidos volta para a raiz.
+// Lista em APICE_DOMINIOS (separada por vírgula); sem ela, vale qualquer endereço com "apice" no nome.
+function ehDominioApice(host: string) {
+  const h = host.toLowerCase().split(":")[0];
+  const lista = (process.env.APICE_DOMINIOS ?? "").split(",").map((d) => d.trim().toLowerCase()).filter(Boolean);
+  return lista.length ? lista.includes(h) : h.includes("apice");
+}
+
 // Renova a sessão do Supabase a cada navegação e manda para /entrar quem não está logado.
 export async function proxy(request: NextRequest) {
+  const caminho = request.nextUrl.pathname;
+  if (ehDominioApice(request.headers.get("host") ?? "")) {
+    if (caminho === "/") {
+      const url = request.nextUrl.clone();
+      url.pathname = "/aplicar";
+      return NextResponse.rewrite(url);
+    }
+    if (caminho !== "/aplicar" && !caminho.startsWith("/aplicar/")) {
+      const url = request.nextUrl.clone();
+      url.pathname = "/";
+      return NextResponse.redirect(url);
+    }
+  }
   // o formulário recebe tráfego de anúncio: não gasta tempo conferindo sessão
-  if (request.nextUrl.pathname === "/aplicar" || request.nextUrl.pathname.startsWith("/aplicar/")) return NextResponse.next();
+  if (caminho === "/aplicar" || caminho.startsWith("/aplicar/")) return NextResponse.next();
   if (process.env.NODE_ENV !== "production" && process.env.AUTH_DEV_EMAIL) return NextResponse.next();
 
   let resposta = NextResponse.next({ request });

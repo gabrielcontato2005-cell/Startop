@@ -8,7 +8,6 @@ export const metadata: Metadata = {
   robots: { index: true, follow: true },
   manifest: null,
   appleWebApp: false,
-  icons: null,
 };
 
 export const viewport: Viewport = { themeColor: "#050505", colorScheme: "dark" };

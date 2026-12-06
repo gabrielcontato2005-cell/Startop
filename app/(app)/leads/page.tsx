@@ -23,6 +23,8 @@ type Lead = {
   canal: string;
   utm_campaign: string | null;
   utm_content: string | null;
+  clicou_whatsapp_em: string | null;
+  segundos_para_responder: number | null;
 };
 
 const FILTROS = [
@@ -30,6 +32,7 @@ const FILTROS = [
   { valor: "quente", rotulo: "🔥 Quentes" },
   { valor: "morno", rotulo: "Mornos" },
   { valor: "frio", rotulo: "Frios" },
+  { valor: "chamaram", rotulo: "✅ Foram pro WhatsApp" },
   { valor: "abertos", rotulo: "Sem retorno" },
 ];
 
@@ -59,9 +62,12 @@ export default async function Leads({ searchParams }: PageProps<"/leads">) {
     ),
     consultar<Lead>(
       `select id, criado_em, nome, whatsapp, loja, cidade, respostas, pontuacao, temperatura, motivo, status, canal,
-              utm_campaign, utm_content
+              utm_campaign, utm_content, segundos_para_responder,
+              -- via jsonb: o painel continua abrindo mesmo antes da migration 20261206000002 rodar
+              (to_jsonb(leads) ->> 'clicou_whatsapp_em') as clicou_whatsapp_em
          from leads
         where $1 = 'todos' or ($1 = 'abertos' and status = 'novo') or temperatura = $1
+           or ($1 = 'chamaram' and to_jsonb(leads) ->> 'clicou_whatsapp_em' is not null)
         order by criado_em desc limit 200`,
       [filtro],
     ),
@@ -106,11 +112,15 @@ export default async function Leads({ searchParams }: PageProps<"/leads">) {
                     {formatarDataHora(l.criado_em)}
                     {l.cidade && ` · ${l.cidade}`} · {l.canal}
                     {l.utm_campaign && ` · ${l.utm_campaign}`}
+                    {l.segundos_para_responder != null && ` · respondeu em ${l.segundos_para_responder}s`}
                   </div>
                 </div>
-                <Etiqueta cor={CORES[l.temperatura]}>
-                  {l.temperatura} · {l.pontuacao}
-                </Etiqueta>
+                <div className="flex flex-col items-end gap-1">
+                  <Etiqueta cor={CORES[l.temperatura]}>
+                    {l.temperatura} · {l.pontuacao}
+                  </Etiqueta>
+                  {l.clicou_whatsapp_em && <Etiqueta cor="bg-green-100 text-green-800">✅ foi pro WhatsApp</Etiqueta>}
+                </div>
               </div>
               <dl className="mt-2 space-y-0.5 text-sm">
                 {PERGUNTAS.filter((p) => l.respostas[p.id] != null).map((p) => (
