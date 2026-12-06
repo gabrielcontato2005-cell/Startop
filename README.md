@@ -93,7 +93,7 @@ As perguntas e os pesos ficam em `lib/regras/lead.ts` (com testes em `tests/regr
 tabela `leads` (migration `20261206000001_leads.sql`) e aparecem para o dono em *Mais → Leads da Ápice*, com nota,
 respostas, canal, campanha, botão de WhatsApp e status (novo, em contato, reunião, fechou, perdido).
 
-**Configurar na Vercel** (veja `.env.example`): `NEXT_PUBLIC_APICE_WHATSAPP` (obrigatório na prática), links opcionais de
+**Configurar na Vercel** (veja `.env.example`): `NEXT_PUBLIC_APICE_WHATSAPP` (opcional: sem ela vale o número (21) 97194-7302), links opcionais de
 agenda, conteúdo e produto, e o pixel da Meta (`NEXT_PUBLIC_META_PIXEL_ID` + `META_CAPI_TOKEN`). Com o pixel ligado, o
 formulário manda `PageView`, `IniciouFormulario`, `Lead` e, para lead quente, `LeadQualificado`, pelo navegador e pelo
 servidor (API de Conversões) com o mesmo id, sem contar em dobro. Dá para otimizar as campanhas para `LeadQualificado`.

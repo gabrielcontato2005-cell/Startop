@@ -5,8 +5,8 @@ const limpar = (v: string | undefined) => (v && v.trim() !== "" ? v.trim() : nul
 
 export const configLeads = {
   marca: limpar(process.env.NEXT_PUBLIC_APICE_MARCA) ?? "Ápice",
-  /** WhatsApp comercial só com dígitos e DDI, ex.: 5521999998888. Sem ele, o botão abre o WhatsApp sem destino. */
-  whatsapp: limpar(process.env.NEXT_PUBLIC_APICE_WHATSAPP)?.replace(/\D/g, "") ?? null,
+  /** WhatsApp comercial só com dígitos e DDI. Padrão: número provisório que o gabriel passou em 2026-12-06. */
+  whatsapp: limpar(process.env.NEXT_PUBLIC_APICE_WHATSAPP)?.replace(/\D/g, "") ?? "5521971947302",
   instagram: limpar(process.env.NEXT_PUBLIC_APICE_INSTAGRAM) ?? "https://www.instagram.com/gestao.apicee/",
   /** Link de agenda (Calendly, Google Agenda...) para o lead morno marcar horário. Opcional. */
   agenda: limpar(process.env.NEXT_PUBLIC_APICE_AGENDA_URL),
