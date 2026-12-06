@@ -35,6 +35,7 @@ export default async function Mais() {
           {
             titulo: "Gestão",
             itens: [
+              { href: "/leads", nome: "Leads da Ápice", desc: "Quem respondeu o formulário, por temperatura" },
               { href: "/relatorios", nome: "Relatórios", desc: "Faturamento, lucro e rankings" },
               { href: "/produtos", nome: "Produtos e preços", desc: "Sabores, preço, custo e margem" },
               { href: "/produtos/descontos", nome: "Descontos", desc: "Regras de desconto por quantidade" },
