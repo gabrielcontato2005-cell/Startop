@@ -102,6 +102,13 @@ servidor (API de Conversões) com o mesmo id, sem contar em dobro. Dá para otim
 *Parâmetros de URL*, use `utm_source=meta&utm_medium=paid&utm_campaign={{campaign.name}}&utm_term={{adset.name}}&utm_content={{ad.name}}`.
 A origem da primeira visita fica guardada por 30 dias, então quem volta depois pelo link direto continua contando para a campanha.
 
+**Endereço com o nome da Ápice:** em Vercel → Settings → Domains, adicione um endereço com "apice" no nome (por exemplo
+`apice-gestao.vercel.app` ou um domínio próprio). Nesse endereço a raiz já abre o formulário e as telas do sistema de pedidos
+não aparecem (voltam para o formulário). Para um domínio sem "apice" no nome, liste-o em `APICE_DOMINIOS`.
+
+**Quem quer mesmo:** o painel marca "✅ foi pro WhatsApp" em quem tocou no botão (ou foi levado até lá) na tela final, e tem o
+filtro só com esses. Precisa da migration `20261206000002_leads_clique_whatsapp.sql`; sem ela o painel abre normal, só sem a marca.
+
 Proteção contra robô: campo isca, tempo mínimo de resposta e no máximo 5 envios por hora do mesmo IP (guardado só como hash).
 
 ## Desenvolvimento

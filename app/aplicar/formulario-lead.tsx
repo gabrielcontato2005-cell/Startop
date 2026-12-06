@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { configLeads } from "@/lib/leads-config";
 import { perguntasVisiveis, CAMPOS_ORIGEM, type CampoResposta, type Respostas } from "@/lib/regras/lead";
 import { linkWhatsapp } from "@/lib/regras/telefone";
-import { enviarLead, type ResultadoLead } from "./acoes";
+import { enviarLead, registrarCliqueWhatsapp, type ResultadoLead } from "./acoes";
 
 type Fbq = (acao: string, evento: string, dados?: Record<string, unknown>, opcoes?: { eventID: string }) => void;
 const fbq: Fbq = (...args) => (window as unknown as { fbq?: Fbq }).fbq?.(...args);
@@ -50,6 +50,8 @@ function mascaraWhatsapp(v: string) {
   return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
 }
 
+type Sucesso = Extract<ResultadoLead, { ok: true }> & { eventoId: string };
+
 type Etapa = { tipo: "intro" } | { tipo: "nome" } | { tipo: "pergunta"; id: CampoResposta } | { tipo: "contato" };
 
 export default function FormularioLead() {
@@ -58,7 +60,7 @@ export default function FormularioLead() {
   const [respostas, setRespostas] = useState<Respostas>({});
   const [contato, setContato] = useState({ whatsapp: "", loja: "", cidade: "", armadilha: "" });
   const [erro, setErro] = useState<string | null>(null);
-  const [resultado, setResultado] = useState<Extract<ResultadoLead, { ok: true }> | null>(null);
+  const [resultado, setResultado] = useState<Sucesso | null>(null);
   const [enviando, iniciarEnvio] = useTransition();
   const inicio = useRef(0);
   const eventoId = useRef("");
@@ -143,7 +145,7 @@ export default function FormularioLead() {
       const dados = { temperatura: r.temperatura };
       fbq("track", "Lead", dados, { eventID: eventoId.current });
       if (r.qualificado) fbq("trackCustom", "LeadQualificado", dados, { eventID: `${eventoId.current}-q` });
-      setResultado(r);
+      setResultado({ ...r, eventoId: eventoId.current });
     });
   }
 
@@ -334,20 +336,31 @@ function BotaoContinuar({ desabilitado, aoClicar }: { desabilitado: boolean; aoC
   );
 }
 
-function TelaResultado({ resultado, nome }: { resultado: Extract<ResultadoLead, { ok: true }>; nome: string }) {
+function TelaResultado({ resultado, nome }: { resultado: Sucesso; nome: string }) {
   const zap = linkWhatsapp(configLeads.whatsapp, resultado.mensagem);
   const [segundos, setSegundos] = useState(resultado.rota === "whatsapp" ? 5 : -1);
+
+  // registra no painel que o lead foi para o WhatsApp (espera no máximo 1,2 s para não segurar a pessoa)
+  const ir = useCallback(async () => {
+    await Promise.race([registrarCliqueWhatsapp(resultado.eventoId).catch(() => {}), new Promise((ok) => setTimeout(ok, 1200))]);
+    window.location.href = zap;
+  }, [resultado.eventoId, zap]);
+  const irParaWhatsapp = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setSegundos(-1);
+    void ir();
+  };
 
   // lead quente vai sozinho para o WhatsApp: quanto menos tempo entre o formulário e a conversa, mais fecha
   useEffect(() => {
     if (segundos < 0) return;
     if (segundos === 0) {
-      window.location.href = zap;
+      void ir();
       return;
     }
     const t = setTimeout(() => setSegundos((s) => s - 1), 1000);
     return () => clearTimeout(t);
-  }, [segundos, zap]);
+  }, [segundos, ir]);
 
   const botao = "flex min-h-14 w-full items-center justify-center rounded-2xl px-6 text-lg font-bold transition hover:brightness-110";
   const conteudo = {
@@ -380,7 +393,7 @@ function TelaResultado({ resultado, nome }: { resultado: Extract<ResultadoLead, 
       <div className="mt-8 space-y-3">
         {resultado.rota === "whatsapp" && (
           <>
-            <a href={zap} onClick={() => setSegundos(-1)} className={`${botao} bg-[#25D366] text-black`}>
+            <a href={zap} onClick={irParaWhatsapp} className={`${botao} bg-[#25D366] text-black`}>
               Falar agora no WhatsApp
             </a>
             {segundos > 0 && <p className="text-center text-sm text-white/50">Abrindo o WhatsApp em {segundos}s…</p>}
@@ -393,7 +406,7 @@ function TelaResultado({ resultado, nome }: { resultado: Extract<ResultadoLead, 
                 Prefere já marcar um horário?
               </a>
             )}
-            <a href={zap} className={`${botao} border border-white/20 text-white`}>
+            <a href={zap} onClick={irParaWhatsapp} className={`${botao} border border-white/20 text-white`}>
               Adiantar pelo WhatsApp
             </a>
           </>

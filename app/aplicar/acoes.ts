@@ -137,3 +137,14 @@ export async function enviarLead(entrada: EntradaLead): Promise<ResultadoLead> {
 
   return resposta;
 }
+
+/** Marca que o lead foi para o WhatsApp na tela final: é o sinal mais forte de que ele quer mesmo conversar. */
+export async function registrarCliqueWhatsapp(eventoId: string): Promise<void> {
+  if (!/^[\w-]{8,64}$/.test(eventoId)) return;
+  try {
+    await consultar(`update leads set clicou_whatsapp_em = now() where evento_id = $1 and clicou_whatsapp_em is null`, [eventoId]);
+  } catch (e) {
+    // coluna ainda não criada (migration 20261206000002 não rodou): o lead não pode ficar travado por isso
+    console.error(e);
+  }
+}
