@@ -50,7 +50,7 @@ export default async function Leads({ searchParams }: PageProps<"/leads">) {
   const sp = await searchParams;
   const filtro = typeof sp.filtro === "string" && FILTROS.some((f) => f.valor === sp.filtro) ? sp.filtro : "todos";
 
-  const [totais, canais, leads] = await Promise.all([
+  const [totais, canais, leads, funil] = await Promise.all([
     consultarUm<{ total: number; quentes: number; fechados: number }>(
       `select count(*)::int as total, count(*) filter (where temperatura = 'quente')::int as quentes,
               count(*) filter (where status = 'fechado')::int as fechados
@@ -71,7 +71,21 @@ export default async function Leads({ searchParams }: PageProps<"/leads">) {
         order by criado_em desc limit 200`,
       [filtro],
     ),
+    // tabela leads_funil pode ainda não existir (migration 20261206000003): aí o painel só não mostra o funil
+    consultar<{ etapa: string; ordem: number; pararam: number; total: number; concluiram: number }>(
+      `select etapa, min(ordem)::int as ordem, count(*)::int as pararam,
+              sum(count(*)) over ()::int as total, 0 as concluiram
+         from leads_funil where criado_em > now() - interval '30 days' and not concluiu
+        group by etapa
+       union all
+       select 'concluiu', 999, 0, 0, count(*)::int from leads_funil where criado_em > now() - interval '30 days' and concluiu
+        order by 2`,
+    ).catch(() => []),
   ]);
+  const concluiram = funil.find((f) => f.etapa === "concluiu")?.concluiram ?? 0;
+  const desistencias = funil.filter((f) => f.etapa !== "concluiu");
+  const desistiram = desistencias[0]?.total ?? 0;
+  const comecaram = concluiram + desistiram;
 
   const pct = (a: number, b: number) => (b ? `${Math.round((100 * a) / b)}%` : "—");
 
@@ -90,6 +104,22 @@ export default async function Leads({ searchParams }: PageProps<"/leads">) {
               <span className="capitalize">{c.canal}</span>
               <span className="tabular-nums">
                 {c.total} leads · {c.quentes} quentes
+              </span>
+            </div>
+          ))}
+        </Cartao>
+      )}
+      {comecaram > 0 && (
+        <Cartao className="mb-4 text-sm">
+          <div className="mb-1 font-medium text-slate-500">Onde desistem (30 dias)</div>
+          <div className="mb-2">
+            {comecaram} começaram · {concluiram} terminaram ({pct(concluiram, comecaram)}) · {desistiram} pararam no meio
+          </div>
+          {desistencias.map((f) => (
+            <div key={f.etapa} className="flex justify-between gap-3 py-0.5">
+              <span className="text-slate-600">Parou em: {TITULO_ETAPA[f.etapa] ?? f.etapa}</span>
+              <span className="whitespace-nowrap tabular-nums">
+                {f.pararam} ({pct(f.pararam, comecaram)})
               </span>
             </div>
           ))}
@@ -158,6 +188,12 @@ export default async function Leads({ searchParams }: PageProps<"/leads">) {
     </Pagina>
   );
 }
+
+const TITULO_ETAPA: Record<string, string> = {
+  nome: "Nome",
+  contato: "WhatsApp (último passo)",
+  ...Object.fromEntries(PERGUNTAS.map((p) => [p.id, p.titulo])),
+};
 
 const ROTULOS: Record<CampoResposta, string> = {
   perfil: "Situação",

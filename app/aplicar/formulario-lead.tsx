@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from
 import { configLeads } from "@/lib/leads-config";
 import { perguntasVisiveis, CAMPOS_ORIGEM, type CampoResposta, type Respostas } from "@/lib/regras/lead";
 import { linkWhatsapp } from "@/lib/regras/telefone";
-import { enviarLead, registrarCliqueWhatsapp, type ResultadoLead } from "./acoes";
+import { enviarLead, registrarCliqueWhatsapp, registrarEtapa, type ResultadoLead } from "./acoes";
 
 type Fbq = (acao: string, evento: string, dados?: Record<string, unknown>, opcoes?: { eventID: string }) => void;
 const fbq: Fbq = (...args) => (window as unknown as { fbq?: Fbq }).fbq?.(...args);
@@ -83,6 +83,13 @@ export default function FormularioLead() {
   useEffect(() => {
     window.scrollTo({ top: 0 });
   }, [atual, resultado]);
+
+  // funil: avisa o servidor a cada pergunta que a pessoa abre (sem nome nem contato), para ver onde desistem
+  const chaveEtapa = etapa.tipo === "pergunta" ? etapa.id : etapa.tipo;
+  useEffect(() => {
+    if (chaveEtapa === "intro" || !eventoId.current) return;
+    void registrarEtapa(eventoId.current, chaveEtapa, atual, origemDaVisita()).catch(() => {});
+  }, [chaveEtapa, atual]);
 
   const avancar = () => {
     setErro(null);

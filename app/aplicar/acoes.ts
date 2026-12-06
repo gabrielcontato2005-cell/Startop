@@ -13,6 +13,7 @@ import {
   lerOrigem,
   limparRespostas,
   mensagemWhatsappLead,
+  PERGUNTAS,
   qualificar,
   type Respostas,
   type Rota,
@@ -114,6 +115,8 @@ export async function enviarLead(entrada: EntradaLead): Promise<ResultadoLead> {
     return { ok: false, erro: "Não deu para enviar agora. Tente de novo em instantes." };
   }
 
+  await consultar(`update leads_funil set concluiu = true where evento_id = $1`, [d.eventoId]).catch(() => {});
+
   if (capiAtiva()) {
     const base = {
       url: d.pagina || null,
@@ -145,6 +148,26 @@ export async function registrarCliqueWhatsapp(eventoId: string): Promise<void> {
     await consultar(`update leads set clicou_whatsapp_em = now() where evento_id = $1 and clicou_whatsapp_em is null`, [eventoId]);
   } catch (e) {
     // coluna ainda não criada (migration 20261206000002 não rodou): o lead não pode ficar travado por isso
+    console.error(e);
+  }
+}
+
+const ETAPAS_FUNIL = new Set(["nome", "contato", ...PERGUNTAS.map((p) => p.id)]);
+
+/** Guarda até onde a visita chegou no formulário (sem dado pessoal), para o painel mostrar onde as pessoas desistem. */
+export async function registrarEtapa(eventoId: string, etapa: string, ordem: number, busca: string): Promise<void> {
+  if (!/^[\w-]{8,64}$/.test(eventoId) || !ETAPAS_FUNIL.has(etapa) || !Number.isInteger(ordem) || ordem < 0 || ordem > 50) return;
+  try {
+    await consultar(
+      `insert into leads_funil (evento_id, etapa, ordem, canal) values ($1, $2, $3, $4)
+       on conflict (evento_id) do update
+         set etapa = case when excluded.ordem >= leads_funil.ordem then excluded.etapa else leads_funil.etapa end,
+             ordem = greatest(leads_funil.ordem, excluded.ordem)
+       where not leads_funil.concluiu`,
+      [eventoId, etapa, ordem, canalDaOrigem(lerOrigem(String(busca).slice(0, 2000)))],
+    );
+  } catch (e) {
+    // tabela ainda não criada (migration 20261206000003 não rodou): o formulário segue normal
     console.error(e);
   }
 }

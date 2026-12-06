@@ -109,6 +109,10 @@ não aparecem (voltam para o formulário). Para um domínio sem "apice" no nome,
 **Quem quer mesmo:** o painel marca "✅ foi pro WhatsApp" em quem tocou no botão (ou foi levado até lá) na tela final, e tem o
 filtro só com esses. Precisa da migration `20261206000002_leads_clique_whatsapp.sql`; sem ela o painel abre normal, só sem a marca.
 
+**Onde desistem:** o formulário registra até qual pergunta cada visita chegou (sem nome nem contato) e o painel mostra
+quantos começaram, quantos terminaram e em qual pergunta os outros pararam. Precisa da migration
+`20261206000003_leads_funil.sql`; sem ela o formulário e o painel funcionam normal, só sem esse quadro.
+
 Proteção contra robô: campo isca, tempo mínimo de resposta e no máximo 5 envios por hora do mesmo IP (guardado só como hash).
 
 ## Desenvolvimento
