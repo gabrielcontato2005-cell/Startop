@@ -1,0 +1,139 @@
+"use server";
+
+import { createHash } from "node:crypto";
+import { headers } from "next/headers";
+import { after } from "next/server";
+import { z } from "zod";
+import { consultar, consultarUm } from "@/lib/db";
+import { capiAtiva, enviarEventosMeta } from "@/lib/meta-capi";
+import {
+  canalDaOrigem,
+  faltando,
+  fbcDoFbclid,
+  lerOrigem,
+  limparRespostas,
+  mensagemWhatsappLead,
+  qualificar,
+  type Respostas,
+  type Rota,
+  type Temperatura,
+} from "@/lib/regras/lead";
+import { normalizarWhatsapp } from "@/lib/regras/telefone";
+
+export type ResultadoLead =
+  | { ok: true; temperatura: Temperatura; rota: Rota; mensagem: string; qualificado: boolean }
+  | { ok: false; erro: string };
+
+const Entrada = z.object({
+  nome: z.string().trim().min(2, "Diga como podemos te chamar.").max(80),
+  whatsapp: z.string().trim().min(8, "Informe seu WhatsApp com DDD.").max(30),
+  loja: z.string().trim().max(120).optional().default(""),
+  cidade: z.string().trim().max(80).optional().default(""),
+  respostas: z.record(z.string(), z.union([z.string().max(40), z.array(z.string().max(40)).max(10)])),
+  busca: z.string().max(2000).optional().default(""),
+  pagina: z.string().max(500).optional().default(""),
+  referencia: z.string().max(500).optional().default(""),
+  eventoId: z.string().regex(/^[\w-]{8,64}$/),
+  inicio: z.number().int().nonnegative(),
+  armadilha: z.string().optional().default(""),
+  fbp: z.string().max(200).optional().default(""),
+  fbc: z.string().max(400).optional().default(""),
+});
+
+export type EntradaLead = z.input<typeof Entrada>;
+
+const MAX_POR_HORA = 5;
+
+export async function enviarLead(entrada: EntradaLead): Promise<ResultadoLead> {
+  const v = Entrada.safeParse(entrada);
+  if (!v.success) return { ok: false, erro: v.error.issues[0]?.message ?? "Confira os dados e tente de novo." };
+  const d = v.data;
+
+  const respostas: Respostas = limparRespostas(d.respostas as Respostas);
+  if (faltando(respostas).length > 0) return { ok: false, erro: "Faltou responder alguma pergunta. Volte e confira." };
+  const whatsapp = normalizarWhatsapp(d.whatsapp);
+  if (!whatsapp) return { ok: false, erro: "WhatsApp inválido. Use DDD + número, ex.: (21) 99999-8888." };
+
+  const q = qualificar(respostas);
+  const mensagem = mensagemWhatsappLead({ nome: d.nome, loja: d.loja, cidade: d.cidade, respostas });
+  const resposta: ResultadoLead = { ok: true, temperatura: q.temperatura, rota: q.rota, mensagem, qualificado: q.temperatura === "quente" };
+
+  // robô: preencheu o campo escondido ou respondeu tudo em menos de 4 segundos. Finge que deu certo e não grava.
+  const segundos = Math.round((Date.now() - d.inicio) / 1000);
+  if (d.armadilha || segundos < 4) return { ...resposta, temperatura: "frio", rota: "conteudo", qualificado: false };
+
+  const h = await headers();
+  const ip = h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip") || null;
+  const userAgent = h.get("user-agent")?.slice(0, 400) ?? null;
+  const ipHash = ip ? createHash("sha256").update(`${process.env.LEADS_SAL ?? "apice"}:${ip}`).digest("hex") : null;
+
+  if (ipHash) {
+    const recentes = await consultarUm<{ n: number }>(
+      `select count(*)::int as n from leads where ip_hash = $1 and criado_em > now() - interval '1 hour'`,
+      [ipHash],
+    );
+    if ((recentes?.n ?? 0) >= MAX_POR_HORA) return { ok: false, erro: "Recebemos vários envios daqui. Tente de novo mais tarde." };
+  }
+
+  const origem = lerOrigem(d.busca);
+  try {
+    await consultar(
+      `insert into leads (nome, whatsapp, loja, cidade, respostas, pontuacao, temperatura, rota, motivo, canal,
+                          utm_source, utm_medium, utm_campaign, utm_content, utm_term, fbclid, ref,
+                          pagina, referencia, evento_id, ip_hash, user_agent, segundos_para_responder)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
+       on conflict (evento_id) do nothing`,
+      [
+        d.nome,
+        whatsapp,
+        d.loja || null,
+        d.cidade || null,
+        JSON.stringify(respostas),
+        q.pontuacao,
+        q.temperatura,
+        q.rota,
+        q.motivo,
+        canalDaOrigem(origem),
+        origem.utm_source ?? null,
+        origem.utm_medium ?? null,
+        origem.utm_campaign ?? null,
+        origem.utm_content ?? null,
+        origem.utm_term ?? null,
+        origem.fbclid ?? null,
+        origem.ref ?? null,
+        d.pagina || null,
+        d.referencia || null,
+        d.eventoId,
+        ipHash,
+        userAgent,
+        segundos,
+      ],
+    );
+  } catch (e) {
+    console.error(e);
+    return { ok: false, erro: "Não deu para enviar agora. Tente de novo em instantes." };
+  }
+
+  if (capiAtiva()) {
+    const base = {
+      url: d.pagina || null,
+      ip,
+      userAgent,
+      fbp: d.fbp || null,
+      fbc: d.fbc || fbcDoFbclid(origem.fbclid) || null,
+      telefone: whatsapp,
+      primeiroNome: d.nome.split(/\s+/)[0],
+      cidade: d.cidade || null,
+    };
+    const dados = { temperatura: q.temperatura, pontuacao: q.pontuacao, canal: canalDaOrigem(origem) };
+    // depois da resposta: o lead não espera a Meta para ver a próxima tela
+    after(() =>
+      enviarEventosMeta([
+        { ...base, nome: "Lead", id: d.eventoId, dados },
+        ...(q.temperatura === "quente" ? [{ ...base, nome: "LeadQualificado", id: `${d.eventoId}-q`, dados }] : []),
+      ]),
+    );
+  }
+
+  return resposta;
+}

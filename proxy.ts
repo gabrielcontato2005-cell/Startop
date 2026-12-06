@@ -3,6 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 
 // Renova a sessão do Supabase a cada navegação e manda para /entrar quem não está logado.
 export async function proxy(request: NextRequest) {
+  // o formulário recebe tráfego de anúncio: não gasta tempo conferindo sessão
+  if (request.nextUrl.pathname === "/aplicar" || request.nextUrl.pathname.startsWith("/aplicar/")) return NextResponse.next();
   if (process.env.NODE_ENV !== "production" && process.env.AUTH_DEV_EMAIL) return NextResponse.next();
 
   let resposta = NextResponse.next({ request });

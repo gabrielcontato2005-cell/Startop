@@ -77,6 +77,33 @@ aba **Actions** do GitHub. Para ligar, cadastre em **GitHub → Settings → Sec
 Para restaurar, baixe o arquivo do backup e rode
 `gpg --batch --passphrase "SENHA" -d startop-AAAA-MM-DD.sql.gz.gpg | gunzip > backup.sql`.
 
+## Formulário de leads da Ápice (`/aplicar`)
+
+Página pública (sem login) que qualifica quem chega dos anúncios e do Instagram antes de falar com a equipe.
+Uma pergunta por tela, nome primeiro e WhatsApp por último, e no fim cada lead vai para um lugar diferente:
+
+| Temperatura | Quando | Para onde vai |
+| --- | --- | --- |
+| Quente (nota 65+) | Fatura, tem verba e quer começar logo | WhatsApp abre sozinho com uma mensagem pronta que resume as respostas |
+| Morno (40 a 64) | Tem potencial, mas sem pressa ou com pouca verba | Tela "vamos te chamar em até 1 dia útil" + link de agenda (se configurado) |
+| Frio (até 39, ou sem verba) | Ainda não é a hora | Conteúdo gratuito e Instagram |
+| Quer aprender | Quer virar gestor, não contratar | Produto/curso (ou Instagram) |
+
+As perguntas e os pesos ficam em `lib/regras/lead.ts` (com testes em `tests/regras/lead.test.ts`). Os leads ficam na
+tabela `leads` (migration `20261206000001_leads.sql`) e aparecem para o dono em *Mais → Leads da Ápice*, com nota,
+respostas, canal, campanha, botão de WhatsApp e status (novo, em contato, reunião, fechou, perdido).
+
+**Configurar na Vercel** (veja `.env.example`): `NEXT_PUBLIC_APICE_WHATSAPP` (obrigatório na prática), links opcionais de
+agenda, conteúdo e produto, e o pixel da Meta (`NEXT_PUBLIC_META_PIXEL_ID` + `META_CAPI_TOKEN`). Com o pixel ligado, o
+formulário manda `PageView`, `IniciouFormulario`, `Lead` e, para lead quente, `LeadQualificado`, pelo navegador e pelo
+servidor (API de Conversões) com o mesmo id, sem contar em dobro. Dá para otimizar as campanhas para `LeadQualificado`.
+
+**Links:** na bio use `/aplicar?utm_source=ig&utm_medium=social&utm_content=link_in_bio`. Nos anúncios, em
+*Parâmetros de URL*, use `utm_source=meta&utm_medium=paid&utm_campaign={{campaign.name}}&utm_term={{adset.name}}&utm_content={{ad.name}}`.
+A origem da primeira visita fica guardada por 30 dias, então quem volta depois pelo link direto continua contando para a campanha.
+
+Proteção contra robô: campo isca, tempo mínimo de resposta e no máximo 5 envios por hora do mesmo IP (guardado só como hash).
+
 ## Desenvolvimento
 
 Precisa de Node 22 e de um Postgres local (16 ou mais novo).
