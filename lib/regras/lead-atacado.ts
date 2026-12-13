@@ -16,6 +16,8 @@ export type PerguntaAtacado = {
   mostrar?: (r: RespostasAtacado) => boolean;
   /** Foto da etapa, em public/ (ex.: "/atacado/loja.jpg"). Sem ela a pergunta aparece só com texto. */
   imagem?: string;
+  /** "quadrada" para foto 1:1 (pessoa + produto), que não pode ser cortada em faixa larga. */
+  formato?: "quadrada";
 };
 
 export type RespostasAtacado = Partial<Record<CampoAtacado, string | string[]>>;
@@ -28,6 +30,7 @@ export const PERGUNTAS_ATACADO: PerguntaAtacado[] = [
   {
     id: "loja",
     imagem: "/atacado/loja.jpg",
+    formato: "quadrada",
     titulo: "Você já tem sua loja de açaí ou sorvete?",
     ajuda: "Atendemos de quem está abrindo a primeira loja a quem já vende muito.",
     opcoes: [
@@ -78,6 +81,7 @@ export const PERGUNTAS_ATACADO: PerguntaAtacado[] = [
   {
     id: "compra",
     imagem: "/atacado/compra.jpg",
+    formato: "quadrada",
     titulo: "De quem você compra hoje?",
     ajuda: "Com a StarTop você compra direto da fábrica, sem atravessador.",
     opcoes: [
