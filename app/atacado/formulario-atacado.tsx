@@ -177,7 +177,10 @@ export default function FormularioAtacado() {
 
       {etapa.tipo === "intro" && (
         <main className="flex flex-1 flex-col justify-center">
-          <p className="mb-4 text-sm font-semibold uppercase tracking-widest text-amarelo">Atacado direto da fábrica · RJ</p>
+          <div className="mb-4 flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-widest">
+            <span className="text-amarelo">Atacado direto da fábrica · RJ</span>
+            <span className="rounded-full bg-amarelo px-3 py-1 text-black">🚚 Entrega em 24 horas</span>
+          </div>
           <h1 className="text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl">
             Açaí e sorvete que fazem o cliente voltar. E sobra mais no seu copo.
           </h1>
@@ -190,7 +193,7 @@ export default function FormularioAtacado() {
               <span className="text-amarelo">✓</span> Fábrica própria: 10 sabores de açaí e 29 de sorvete, mais cremoso, mais saboroso.
             </li>
             <li className="flex gap-3">
-              <span className="text-amarelo">✓</span> Frota própria, entrega em todo o estado do Rio.
+              <span className="text-amarelo">✓</span> Frota própria: pediu hoje, chega em até 24 horas em todo o estado do Rio.
             </li>
             <li className="flex gap-3">
               <span className="text-amarelo">✓</span> Quer provar antes? A equipe leva a degustação até a sua loja.
@@ -235,6 +238,10 @@ export default function FormularioAtacado() {
           const primeira = perguntas[0]?.id === p.id;
           return (
             <section key={p.id} className="flex flex-1 flex-col">
+              {p.imagem && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={p.imagem} alt="" className="mb-5 aspect-[16/9] w-full rounded-2xl object-cover shadow-lg shadow-black/30 ring-1 ring-white/10" />
+              )}
               {primeira && primeiroNome && <p className="mb-2 text-amarelo">Prazer, {primeiroNome}!</p>}
               <h2 className="text-2xl font-bold leading-snug sm:text-3xl">{p.titulo}</h2>
               {p.ajuda && <p className="mt-2 text-white/50">{p.ajuda}</p>}

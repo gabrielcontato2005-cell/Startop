@@ -14,6 +14,8 @@ export type PerguntaAtacado = {
   exclusivas?: string[];
   opcoes: Opcao[];
   mostrar?: (r: RespostasAtacado) => boolean;
+  /** Foto da etapa, em public/ (ex.: "/atacado/loja.jpg"). Sem ela a pergunta aparece só com texto. */
+  imagem?: string;
 };
 
 export type RespostasAtacado = Partial<Record<CampoAtacado, string | string[]>>;
