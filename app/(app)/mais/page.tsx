@@ -35,6 +35,7 @@ export default async function Mais() {
           {
             titulo: "Gestão",
             itens: [
+              { href: "/trafego", nome: "Sala de tráfego", desc: "Anúncios ao vivo: qual converte mais em cada objetivo" },
               { href: "/leads", nome: "Leads da Ápice", desc: "Quem respondeu o formulário, por temperatura" },
               { href: "/leads-atacado", nome: "Leads do atacado", desc: "Lojistas que querem comprar caixas, por temperatura" },
               { href: "/relatorios", nome: "Relatórios", desc: "Faturamento, lucro e rankings" },
