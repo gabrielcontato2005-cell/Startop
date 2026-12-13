@@ -27,6 +27,7 @@ export async function proxy(request: NextRequest) {
   }
   // o formulário recebe tráfego de anúncio: não gasta tempo conferindo sessão
   if (caminho === "/aplicar" || caminho.startsWith("/aplicar/")) return NextResponse.next();
+  if (caminho === "/atacado" || caminho.startsWith("/atacado/")) return NextResponse.next();
   if (process.env.NODE_ENV !== "production" && process.env.AUTH_DEV_EMAIL) return NextResponse.next();
 
   let resposta = NextResponse.next({ request });
