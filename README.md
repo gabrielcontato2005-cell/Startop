@@ -115,6 +115,29 @@ quantos começaram, quantos terminaram e em qual pergunta os outros pararam. Pre
 
 Proteção contra robô: campo isca, tempo mínimo de resposta e no máximo 5 envios por hora do mesmo IP (guardado só como hash).
 
+## Formulário de leads do atacado StarTop (`/atacado`)
+
+Página pública (sem login) para quem quer comprar caixas de açaí e baldes de sorvete direto da fábrica. Mesmo motor do
+formulário da Ápice (uma pergunta por tela, WhatsApp por último, anti-robô, origem do anúncio, funil), com as cores da StarTop.
+As 7 perguntas seguem o formulário de referência que o gabriel mandou: loja, freezer, caixas por semana, prazo do primeiro
+pedido, de quem compra hoje, dores com fornecedor e próximo passo (degustação, entrega, mínimo ou catálogo).
+
+| Temperatura | Quando | Para onde vai |
+| --- | --- | --- |
+| Quente (nota 60+) | Loja vendendo, com freezer, volume e pressa | WhatsApp da venda de caixas abre sozinho com a mensagem pronta |
+| Morno (35 a 59) | Potencial, mas avaliando, sem freezer ou sem loja | "Um vendedor te chama em até 1 dia útil" + botão do WhatsApp |
+| Frio (até 34) | Ainda não é a hora | Catálogo (se configurado) ou pedir o catálogo no WhatsApp, e Instagram da fábrica |
+
+Perguntas e pesos em `lib/regras/lead-atacado.ts` (testes em `tests/regras/lead-atacado.test.ts`). Os leads ficam nas
+tabelas `leads_atacado` e `leads_atacado_funil` (migration `20261213000001_leads_atacado.sql`, **rodar no Supabase antes de
+divulgar o link**) e aparecem em *Mais → Leads do atacado*.
+
+**Configurar na Vercel** (opcional): `NEXT_PUBLIC_STARTOP_WHATSAPP` (padrão (21) 96651-3432), `NEXT_PUBLIC_STARTOP_CATALOGO_URL`,
+`NEXT_PUBLIC_STARTOP_INSTAGRAM`, e o pixel próprio da StarTop (`NEXT_PUBLIC_STARTOP_PIXEL_ID` + `STARTOP_META_CAPI_TOKEN`).
+Sem pixel da StarTop o formulário não manda nada para a Meta (o pixel da Ápice não é usado aqui).
+
+**Link nos anúncios:** `/atacado?utm_source=meta&utm_medium=paid&utm_campaign={{campaign.name}}&utm_term={{adset.name}}&utm_content={{ad.name}}`.
+
 ## Desenvolvimento
 
 Precisa de Node 22 e de um Postgres local (16 ou mais novo).

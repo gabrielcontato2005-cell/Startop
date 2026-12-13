@@ -46,9 +46,10 @@ export function montarEventoMeta(e: EventoMeta, agoraS = Math.floor(Date.now() /
   };
 }
 
-export async function enviarEventosMeta(eventos: EventoMeta[]) {
-  const pixel = process.env.META_PIXEL_ID ?? process.env.NEXT_PUBLIC_META_PIXEL_ID;
-  const token = process.env.META_CAPI_TOKEN;
+/** Sem `destino`, usa o pixel da Ápice (META_PIXEL_ID + META_CAPI_TOKEN). O atacado StarTop passa o pixel dele. */
+export async function enviarEventosMeta(eventos: EventoMeta[], destino?: { pixel: string | null; token: string | null }) {
+  const pixel = destino ? destino.pixel : (process.env.META_PIXEL_ID ?? process.env.NEXT_PUBLIC_META_PIXEL_ID);
+  const token = destino ? destino.token : process.env.META_CAPI_TOKEN;
   if (!pixel || !token || eventos.length === 0) return;
   const versao = process.env.META_API_VERSION ?? "v26.0";
   const corpo: Record<string, unknown> = { data: eventos.map((e) => montarEventoMeta(e)) };
