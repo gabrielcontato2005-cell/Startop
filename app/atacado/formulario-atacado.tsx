@@ -177,6 +177,12 @@ export default function FormularioAtacado() {
 
       {etapa.tipo === "intro" && (
         <main className="flex flex-1 flex-col justify-center">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/atacado/linha-acai.jpg"
+            alt="Caixas de 10 litros de Açaí Premium StarTop: mesclados, gourmet e tradicionais"
+            className="mb-6 aspect-[4/3] w-full rounded-3xl object-cover object-[50%_70%] shadow-2xl shadow-black/40 ring-1 ring-white/10"
+          />
           <div className="mb-4 flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-widest">
             <span className="text-amarelo">Atacado direto da fábrica · RJ</span>
             <span className="rounded-full bg-amarelo px-3 py-1 text-black">🚚 Entrega em 24 horas</span>
@@ -396,10 +402,16 @@ function TelaResultado({ resultado, nome }: { resultado: Sucesso; nome: string }
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center px-5 py-10">
       <div className="mb-6">
-        <Marca />
+        <Marca grande />
       </div>
       <h1 className="text-3xl font-extrabold leading-tight sm:text-4xl">{conteudo.titulo}</h1>
       <p className="mt-4 text-lg text-white/70">{conteudo.texto}</p>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src="/atacado/linha-sorvetes.jpg"
+        alt="Linha StarTop: sorvetes premium e tradicionais, creme de cupuaçu, creme americano e creme de tapioca com coco"
+        className="mt-6 aspect-[4/3] w-full rounded-3xl object-cover object-[50%_45%] shadow-2xl shadow-black/40 ring-1 ring-white/10"
+      />
       <div className="mt-8 space-y-3">
         {resultado.rota === "whatsapp" && (
           <>
@@ -435,10 +447,8 @@ function TelaResultado({ resultado, nome }: { resultado: Sucesso; nome: string }
   );
 }
 
-function Marca() {
-  return (
-    <span className="text-lg font-extrabold tracking-tight">
-      StarTop<span className="text-amarelo"> Açaí</span>
-    </span>
-  );
+function Marca({ grande }: { grande?: boolean }) {
+  // logo oficial recortado da arte da StarTop (fundo transparente)
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src="/atacado/logo-startop.png" alt="StarTop Açaí" className={grande ? "h-14 w-auto" : "h-8 w-auto"} />;
 }
