@@ -138,6 +138,25 @@ Sem pixel da StarTop o formulário não manda nada para a Meta (o pixel da Ápic
 
 **Link nos anúncios:** `/atacado?utm_source=meta&utm_medium=paid&utm_campaign={{campaign.name}}&utm_term={{adset.name}}&utm_content={{ad.name}}`.
 
+## Sala de tráfego (`/trafego`)
+
+Painel do dono (Mais → Sala de tráfego) que lê a conta de anúncios da Meta e mostra, por objetivo (vendas, leads,
+tráfego/perfil, seguidores/engajamento, reconhecimento, app): o placar de cada objetivo, o ranking dos anúncios do
+mais barato ao mais caro por resultado, o gancho e a retenção de cada vídeo, os leads do formulário (Ápice e atacado)
+ligados a cada anúncio e uma fila de decisões (pausar, escalar +20%, ajustar) com as regras do playbook. Atualiza
+sozinho a cada minuto. **Só lê a conta**: pausar e mudar verba continua sendo no Gerenciador.
+
+Para ligar, cadastre na Vercel:
+
+| Variável | O que é |
+| --- | --- |
+| `META_ADS_TOKEN` | Token com permissão `ads_read` (Gerenciador de Negócios → Usuários do sistema → Gerar token, marcando `ads_read`) |
+| `META_AD_ACCOUNT_ID` | Opcional. Conta de anúncios sem o `act_` (padrão `1611941112798004`) |
+
+Sem o token, o painel abre com números de exemplo (também dá para forçar com `/trafego?exemplo=1`). Para cada lead
+cair no anúncio certo, use nos **Parâmetros de URL** do anúncio:
+`utm_source=meta&utm_medium=paid&utm_campaign={{campaign.id}}&utm_content={{ad.id}}`.
+
 ## Desenvolvimento
 
 Precisa de Node 22 e de um Postgres local (16 ou mais novo).
