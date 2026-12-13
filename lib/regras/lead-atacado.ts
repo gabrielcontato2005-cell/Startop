@@ -27,6 +27,7 @@ const temOuVaiTerLoja = (r: RespostasAtacado) => r.loja !== "sem_loja";
 export const PERGUNTAS_ATACADO: PerguntaAtacado[] = [
   {
     id: "loja",
+    imagem: "/atacado/loja.jpg",
     titulo: "Você já tem sua loja de açaí ou sorvete?",
     ajuda: "Atendemos de quem está abrindo a primeira loja a quem já vende muito.",
     opcoes: [
@@ -38,6 +39,7 @@ export const PERGUNTAS_ATACADO: PerguntaAtacado[] = [
   },
   {
     id: "freezer",
+    imagem: "/atacado/freezer.jpg",
     titulo: "Você tem freezer para guardar os produtos?",
     ajuda: "Açaí e sorvete chegam congelados no caminhão da fábrica, prontos para ir direto pro freezer.",
     mostrar: temOuVaiTerLoja,
@@ -49,6 +51,7 @@ export const PERGUNTAS_ATACADO: PerguntaAtacado[] = [
   },
   {
     id: "volume",
+    imagem: "/atacado/volume.jpg",
     titulo: "Quantas caixas de açaí ou sorvete você vende por semana?",
     ajuda: "Se ainda vai abrir, chute quanto espera vender. Isso define o melhor preço para você.",
     mostrar: temOuVaiTerLoja,
@@ -62,6 +65,7 @@ export const PERGUNTAS_ATACADO: PerguntaAtacado[] = [
   },
   {
     id: "prazo",
+    imagem: "/atacado/prazo.jpg",
     titulo: "Quando você quer receber seu primeiro pedido?",
     ajuda: "Frota própria, entrega em todo o estado do Rio.",
     opcoes: [
@@ -73,6 +77,7 @@ export const PERGUNTAS_ATACADO: PerguntaAtacado[] = [
   },
   {
     id: "compra",
+    imagem: "/atacado/compra.jpg",
     titulo: "De quem você compra hoje?",
     ajuda: "Com a StarTop você compra direto da fábrica, sem atravessador.",
     opcoes: [
@@ -84,6 +89,7 @@ export const PERGUNTAS_ATACADO: PerguntaAtacado[] = [
   },
   {
     id: "problemas",
+    imagem: "/atacado/problemas.jpg",
     titulo: "O que mais te dá dor de cabeça com fornecedor hoje?",
     ajuda: "Marque quantos quiser. É exatamente isso que a gente resolve.",
     multipla: true,
@@ -98,6 +104,7 @@ export const PERGUNTAS_ATACADO: PerguntaAtacado[] = [
   },
   {
     id: "preferencia",
+    imagem: "/atacado/preferencia.jpg",
     titulo: "Qual é o próximo passo que você prefere?",
     ajuda: "Nossa equipe visita lojas todos os dias para degustação.",
     opcoes: [

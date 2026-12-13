@@ -245,8 +245,14 @@ export default function FormularioAtacado() {
           return (
             <section key={p.id} className="flex flex-1 flex-col">
               {p.imagem && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={p.imagem} alt="" className="mb-5 aspect-[16/9] w-full rounded-2xl object-cover shadow-lg shadow-black/30 ring-1 ring-white/10" />
+                <div className="relative mb-5 overflow-hidden rounded-2xl shadow-lg shadow-black/30 ring-1 ring-white/10">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={p.imagem} alt="" className="aspect-[16/9] w-full object-cover sm:aspect-[2/1]" />
+                  <div className="absolute inset-x-0 bottom-0 flex items-end justify-between bg-gradient-to-t from-[#24061f]/90 to-transparent px-3 pb-2 pt-10">
+                    <Marca />
+                    <span className="rounded-full bg-amarelo px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-black">🚚 Entrega em 24h</span>
+                  </div>
+                </div>
               )}
               {primeira && primeiroNome && <p className="mb-2 text-amarelo">Prazer, {primeiroNome}!</p>}
               <h2 className="text-2xl font-bold leading-snug sm:text-3xl">{p.titulo}</h2>
