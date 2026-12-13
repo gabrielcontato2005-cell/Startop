@@ -245,7 +245,12 @@ export default function FormularioAtacado() {
           return (
             <section key={p.id} className="flex flex-1 flex-col">
               {p.imagem && (
-                <div className="relative mb-5 overflow-hidden rounded-2xl shadow-lg shadow-black/30 ring-1 ring-white/10">
+                <div
+                  className={`relative mb-5 overflow-hidden rounded-2xl shadow-lg shadow-black/30 ring-1 ring-white/10 ${
+                    // foto quadrada: limita pela altura da tela para as opções caberem sem rolar (iPhone SE, notebook)
+                    p.formato === "quadrada" ? "mx-auto w-full max-w-[min(100%,38svh)]" : ""
+                  }`}
+                >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={p.imagem}
@@ -256,9 +261,15 @@ export default function FormularioAtacado() {
                         : "aspect-[16/9] w-full object-cover sm:aspect-[2/1]"
                     }
                   />
-                  <div className="absolute inset-x-0 bottom-0 flex items-end justify-between bg-gradient-to-t from-[#24061f]/90 to-transparent px-3 pb-2 pt-10">
-                    <Marca />
-                    <span className="rounded-full bg-amarelo px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-black">🚚 Entrega em 24h</span>
+                  <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-[#24061f]/90 to-transparent px-2.5 pb-2 pt-10">
+                    <Marca pequena={p.formato === "quadrada"} />
+                    <span
+                      className={`whitespace-nowrap rounded-full bg-amarelo py-1 font-bold uppercase tracking-wide text-black ${
+                        p.formato === "quadrada" ? "px-2 text-[10px]" : "px-2.5 text-[11px]"
+                      }`}
+                    >
+                      🚚 Entrega em 24h
+                    </span>
                   </div>
                 </div>
               )}
@@ -461,8 +472,8 @@ function TelaResultado({ resultado, nome }: { resultado: Sucesso; nome: string }
   );
 }
 
-function Marca({ grande }: { grande?: boolean }) {
+function Marca({ grande, pequena }: { grande?: boolean; pequena?: boolean }) {
   // logo oficial recortado da arte da StarTop (fundo transparente)
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src="/atacado/logo-startop.png" alt="StarTop Açaí" className={grande ? "h-14 w-auto" : "h-8 w-auto"} />;
+  return <img src="/atacado/logo-startop.png" alt="StarTop Açaí" className={grande ? "h-14 w-auto" : pequena ? "h-6 w-auto" : "h-8 w-auto"} />;
 }
