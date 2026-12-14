@@ -360,3 +360,33 @@ function singular(resultado: string): string {
   };
   return s[resultado] ?? resultado;
 }
+
+/**
+ * Janela de datas (AAAA-MM-DD) do período anterior, no mesmo tamanho do atual, para comparar.
+ * As janelas da Meta: hoje; ontem; últimos 7 e 30 dias terminam ontem. "tudo" não tem anterior.
+ */
+export function periodoAnterior(periodo: string, hoje: string): { since: string; until: string } | null {
+  const d = (n: number) => {
+    const x = new Date(`${hoje}T12:00:00Z`);
+    x.setUTCDate(x.getUTCDate() + n);
+    return x.toISOString().slice(0, 10);
+  };
+  switch (periodo) {
+    case "hoje":
+      return { since: d(-1), until: d(-1) };
+    case "ontem":
+      return { since: d(-2), until: d(-2) };
+    case "7d":
+      return { since: d(-14), until: d(-8) };
+    case "30d":
+      return { since: d(-60), until: d(-31) };
+    default:
+      return null;
+  }
+}
+
+/** Variação relativa entre dois números (0,12 = +12%); null quando não há base para comparar. */
+export function variacao(atual: number | null, anterior: number | null): number | null {
+  if (atual == null || anterior == null || !Number.isFinite(atual) || !Number.isFinite(anterior) || anterior === 0) return null;
+  return (atual - anterior) / anterior;
+}
