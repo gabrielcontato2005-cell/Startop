@@ -31,7 +31,7 @@ import {
 } from "@/lib/regras/trafego";
 import { exemploAnterior, exemploTrafego, leadsDeExemplo } from "@/lib/regras/trafego-exemplo";
 import { exigirDono } from "@/lib/sessao";
-import AoVivo from "./ao-vivo";
+import AoVivo from "@/components/ao-vivo";
 
 export const metadata = { title: "Tráfego ao vivo" };
 
