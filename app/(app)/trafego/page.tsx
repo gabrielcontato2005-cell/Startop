@@ -24,7 +24,7 @@ import AoVivo from "./ao-vivo";
 export const metadata = { title: "Tráfego ao vivo" };
 
 type LeadAoVivo = {
-  origem: "apice" | "atacado";
+  origem: "atacado";
   nome: string;
   temperatura: string;
   utm_content: string | null;
@@ -56,11 +56,8 @@ async function leadsDoPeriodo(periodo: Periodo): Promise<LeadAoVivo[]> {
     `select '${origem}' as origem, nome, temperatura, utm_content, utm_campaign, criado_em
        from ${tabela} where criado_em >= $1 and criado_em < $2 order by criado_em desc limit 500`;
   // cada tabela por conta: se uma migration ainda não rodou, o painel abre com a outra
-  const [apice, atacado] = await Promise.all([
-    consultar<LeadAoVivo>(sql("leads", "apice"), [ini, fim]).catch(() => []),
-    consultar<LeadAoVivo>(sql("leads_atacado", "atacado"), [ini, fim]).catch(() => []),
-  ]);
-  return [...apice, ...atacado].sort((a, b) => b.criado_em.localeCompare(a.criado_em));
+  // só os leads do atacado StarTop (o painel é da venda de açaí; a Ápice fica de fora)
+  return consultar<LeadAoVivo>(sql("leads_atacado", "atacado"), [ini, fim]).catch(() => []);
 }
 
 export default async function Trafego({ searchParams }: PageProps<"/trafego">) {
@@ -296,7 +293,7 @@ export default async function Trafego({ searchParams }: PageProps<"/trafego">) {
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-medium">{l.nome}</div>
                       <div className="truncate text-xs text-zinc-500">
-                        {l.origem === "atacado" ? "Atacado StarTop" : "Ápice"} · {anuncio ? `veio do anúncio “${anuncio.nome}”` : "origem sem anúncio identificado"}
+                        Atacado StarTop · {anuncio ? `veio do anúncio “${anuncio.nome}”` : "origem sem anúncio identificado"}
                       </div>
                     </div>
                     <span className="shrink-0 text-xs tabular-nums text-zinc-500">{haQuanto(l.criado_em)}</span>

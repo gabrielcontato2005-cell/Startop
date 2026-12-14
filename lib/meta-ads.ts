@@ -3,12 +3,12 @@ import type { InfoAnuncio, LinhaInsight } from "./regras/trafego";
 
 // Leitura das contas de anúncios pela Marketing API (só leitura: o painel nunca cria, pausa nem muda verba).
 // Liga quando META_ADS_TOKEN está na Vercel: token de usuário do sistema com a permissão ads_read.
-// Contas em META_ADS_CONTAS, separadas por vírgula, com nome opcional: "StarTop=968637145589874,Ápice=1611941112798004".
+// Contas em META_ADS_CONTAS, separadas por vírgula, com nome opcional: "StarTop 01=968637145589874,StarTop 2=1982960025220784".
 // Conta de outro portfólio pode ter token próprio em META_ADS_TOKEN_<id da conta>.
 
 export type Conta = { id: string; nome: string };
 
-const CONTAS_PADRAO = "StarTop 01=968637145589874,StarTop 2=1982960025220784,Ápice=1611941112798004";
+const CONTAS_PADRAO = "StarTop 01=968637145589874,StarTop 2=1982960025220784";
 
 export function contasAnuncios(): Conta[] {
   const lista = process.env.META_ADS_CONTAS ?? process.env.META_AD_ACCOUNT_ID ?? CONTAS_PADRAO;
