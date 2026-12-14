@@ -31,7 +31,7 @@ export default async function EditarProduto({ params }: PageProps<"/produtos/[id
 
   return (
     <Pagina titulo={nomeDoProduto(p)} voltar="/produtos">
-      <p className="-mt-2 mb-4 text-sm text-slate-500">{p.linha}</p>
+      <p className="-mt-2 mb-4 text-sm text-white/50">{p.linha}</p>
       <Cartao>
         <Formulario acao={salvarProduto}>
           <input type="hidden" name="id" value={id} />
@@ -56,10 +56,10 @@ export default async function EditarProduto({ params }: PageProps<"/produtos/[id
       </Cartao>
 
       <Secao titulo="Histórico de preço e custo">
-        <Cartao className="divide-y divide-slate-100 p-0 text-sm">
+        <Cartao className="divide-y divide-white/5 p-0 text-sm">
           {historico.map((h, i) => (
             <div key={i} className="flex justify-between gap-2 px-4 py-2">
-              <span className="text-slate-500">{formatarDataHora(h.vigente_desde)}{h.nome ? ` · ${h.nome}` : ""}</span>
+              <span className="text-white/50">{formatarDataHora(h.vigente_desde)}{h.nome ? ` · ${h.nome}` : ""}</span>
               <span className="tabular-nums">
                 {formatarReais(h.preco_centavos)} · custo {formatarReais(h.custo_medio_centavos + h.custo_adicional_centavos)}
               </span>

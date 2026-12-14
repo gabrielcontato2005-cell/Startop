@@ -7,7 +7,7 @@ import { Aviso, Botao, Cartao, Secao, classeCampo } from "@/components/ui";
 import type { ClienteResumo, Config, ProdutoCatalogo } from "@/lib/dados";
 import { formatarReais, lerReais } from "@/lib/regras/dinheiro";
 import { formatarData } from "@/lib/regras/horario";
-import { calcularPedido, precoConsumidor, precoDeCusto, type FormaPagamento, type RegraDesconto, type TipoPedido } from "@/lib/regras/pedido";
+import { ORIGEM_VENDA, calcularPedido, precoConsumidor, precoDeCusto, type FormaPagamento, type OrigemVenda, type RegraDesconto, type TipoPedido } from "@/lib/regras/pedido";
 import { formatarWhatsapp } from "@/lib/regras/telefone";
 import { habitosDoCliente, salvarPedido } from "./acoes";
 
@@ -24,6 +24,7 @@ export type PedidoInicial = {
   liberado: boolean;
   comprador_nome?: string | null;
   comprador_telefone?: string | null;
+  origem_venda?: OrigemVenda | null;
   itens: { produto_id: string; quantidade: number }[];
 };
 
@@ -46,6 +47,7 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
   const router = useRouter();
   const [clienteId, setClienteId] = useState(inicial?.cliente_id ?? clienteInicial ?? "");
   const [busca, setBusca] = useState("");
+  const [buscaSabor, setBuscaSabor] = useState("");
   const [qtd, setQtd] = useState<Record<string, number>>(() => Object.fromEntries((inicial?.itens ?? []).map((i) => [i.produto_id, i.quantidade])));
   const linhas = useMemo(() => {
     const m = new Map<string, { id: string; nome: string; tamanhos: (number | null)[] }>();
@@ -70,6 +72,7 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
   const [compradorTel, setCompradorTel] = useState(formatarWhatsapp(inicial?.comprador_telefone));
   const [liberar, setLiberar] = useState(inicial?.liberado ?? false);
   const [forcar, setForcar] = useState(false);
+  const [origem, setOrigem] = useState<OrigemVenda | null>(inicial?.origem_venda ?? null);
   const [erro, setErro] = useState<{ texto: string; semEstoque?: boolean } | null>(null);
   const [enviando, iniciar] = useTransition();
   const [habitos, setHabitos] = useState<Awaited<ReturnType<typeof habitosDoCliente>> | null>(null);
@@ -82,7 +85,12 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
   useEffect(() => {
     if (!clienteId || inicial || avulso) return;
     let ativo = true;
-    habitosDoCliente(clienteId).then((h) => ativo && setHabitos(h));
+    habitosDoCliente(clienteId).then((h) => {
+      if (!ativo) return;
+      setHabitos(h);
+      // quem já comprou antes já vem marcado como recorrente (dá para trocar)
+      if (h.ultimo.length > 0) setOrigem((o) => o ?? "recorrente");
+    });
     return () => {
       ativo = false;
     };
@@ -139,7 +147,9 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
   const bloqueio =
     !cliente
       ? "Escolha o cliente"
-      : calc.total_caixas === 0
+      : !avulso && !inicial && !origem
+        ? "Marque de onde veio a venda"
+        : calc.total_caixas === 0
         ? "Adicione caixas"
         : calc.fora_do_horario
           ? "Horário fora do funcionamento"
@@ -168,6 +178,7 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
         forcar_estoque: forcar,
         comprador_nome: compradorNome,
         comprador_telefone: compradorTel,
+        origem_venda: avulso ? "avulsa" : origem,
       });
       if (r.ok) router.push(`/pedidos/${r.id}`);
       else setErro({ texto: r.erro, semEstoque: r.semEstoque });
@@ -196,16 +207,16 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
           placeholder="Buscar loja por nome, bairro ou telefone"
           className={`${classeCampo} mb-3 min-h-12 text-lg`}
         />
-        <Cartao className="divide-y divide-slate-100 p-0">
+        <Cartao className="divide-y divide-white/5 p-0">
           {filtrados.map((c) => (
-            <button key={c.id} type="button" onClick={() => setClienteId(c.id)} className="block w-full px-4 py-3 text-left active:bg-slate-50">
+            <button key={c.id} type="button" onClick={() => setClienteId(c.id)} className="block w-full px-4 py-3 text-left active:bg-white/[0.03]">
               <div className="font-semibold">{c.nome_loja}</div>
-              <div className="text-sm text-slate-500">{[c.responsavel, formatarWhatsapp(c.whatsapp), c.bairro].filter(Boolean).join(" · ")}</div>
+              <div className="text-sm text-white/50">{[c.responsavel, formatarWhatsapp(c.whatsapp), c.bairro].filter(Boolean).join(" · ")}</div>
             </button>
           ))}
-          {filtrados.length === 0 && <p className="p-4 text-center text-slate-500">Nenhuma loja encontrada.</p>}
+          {filtrados.length === 0 && <p className="p-4 text-center text-white/50">Nenhuma loja encontrada.</p>}
         </Cartao>
-        <Link href="/clientes/novo?voltar=pedido" className="mt-4 block text-center font-medium text-roxo underline">
+        <Link href="/clientes/novo?voltar=pedido" className="mt-4 block text-center font-medium text-violet-300 underline">
           + Cadastrar loja nova
         </Link>
       </div>
@@ -219,37 +230,104 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
   const habituais = (habitos?.habituais ?? []).map((id) => mapaProdutos.get(id)).filter((p): p is ProdutoCatalogo => !!p);
   const nome = (p: ProdutoCatalogo) => p.nome;
 
+  // busca por nome: ignora acento e aceita várias palavras ("ninho 10" acha "Ninho Trufado 10 L")
+  const termos = semAcento(buscaSabor.trim()).split(/\s+/).filter(Boolean);
+  const achados = termos.length
+    ? produtos.filter((p) => {
+        const alvo = semAcento(`${p.nome} ${p.linha} ${p.tamanho_litros ?? ""}l`);
+        return termos.every((t) => alvo.includes(t));
+      })
+    : null;
+  const linhaProduto = (p: ProdutoCatalogo, comLinha: boolean) => {
+    const q = qtd[p.id] ?? 0;
+    const livre = disponivel(p.id);
+    return (
+      <div key={p.id} className={`flex items-center gap-2 px-3 py-2 ${q > 0 ? "bg-amarelo/10" : ""}`}>
+        <div className="min-w-0 flex-1">
+          <div className={comLinha ? "font-medium leading-tight" : "truncate font-medium"}>{comLinha ? nome(p) : p.sabor}</div>
+          <div className={`text-xs ${livre - q < 0 ? "font-semibold text-red-400" : "text-white/50"}`}>
+            {comLinha ? `${p.linha} · ` : ""}
+            {formatarReais(precos.get(p.id)?.preco_centavos ?? p.preco_centavos)} · {livre} livre{livre === 1 ? "" : "s"}
+          </div>
+        </div>
+        <button type="button" aria-label={`Menos ${p.sabor}`} onClick={() => mudar(p.id, -1)} disabled={q === 0}
+          className="h-11 w-11 rounded-xl bg-white/10 text-2xl font-semibold text-white/75 disabled:opacity-30">
+          −
+        </button>
+        <input
+          aria-label={`Quantidade ${p.sabor}`}
+          inputMode="numeric"
+          value={q || ""}
+          placeholder="0"
+          onChange={(e) => definir(p.id, e.target.value)}
+          className="h-11 w-12 rounded-xl border border-white/10 text-center text-lg font-bold"
+        />
+        <button type="button" aria-label={`Mais ${p.sabor}`} onClick={() => mudar(p.id, 1)}
+          className="h-11 w-11 rounded-xl bg-roxo text-2xl font-semibold text-white active:bg-roxo-escuro">
+          +
+        </button>
+      </div>
+    );
+  };
+
   return (
     <div className="pb-40">
       <Cartao className="mb-4 flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="truncate text-lg font-bold">{avulso ? "Venda avulsa" : cliente.nome_loja}</div>
           {avulso ? (
-            <div className="text-sm text-slate-500">Consumidor final: preço de consumidor, sem desconto de volume e sem mínimo</div>
+            <div className="text-sm text-white/50">Consumidor final: preço de consumidor, sem desconto de volume e sem mínimo</div>
           ) : (
-            <div className="text-sm text-slate-500">
+            <div className="text-sm text-white/50">
               {cliente.distancia_km != null ? `${String(cliente.distancia_km).replace(".", ",")} km` : "distância não cadastrada"}
               {calc.pedido_minimo != null && !aCusto && ` · mínimo ${calc.pedido_minimo} cx`}
             </div>
           )}
-          {aCusto && <div className="mt-1 text-sm font-semibold text-roxo">Loja própria: preço de custo, fora do faturamento e do lucro</div>}
+          {aCusto && <div className="mt-1 text-sm font-semibold text-violet-300">Loja própria: preço de custo, fora do faturamento e do lucro</div>}
         </div>
         {!inicial && (
-          <button type="button" onClick={() => (setClienteId(""), setHabitos(null))} className="shrink-0 text-sm font-medium text-roxo">
+          <button type="button" onClick={() => (setClienteId(""), setHabitos(null), setOrigem(null))} className="shrink-0 text-sm font-medium text-violet-300">
             Trocar
           </button>
         )}
       </Cartao>
 
+      {!avulso && (
+        <Secao titulo="De onde veio essa venda?">
+          <div className="grid grid-cols-2 gap-2">
+            {(["trafego", "recorrente", "indicacao", "avulsa"] as const).map((o) => (
+              <button
+                key={o}
+                type="button"
+                onClick={() => setOrigem(o)}
+                aria-pressed={origem === o}
+                className={`rounded-xl px-2 py-2.5 text-center text-sm font-semibold ring-1 ${
+                  origem === o
+                    ? o === "trafego"
+                      ? "bg-amarelo/15 text-amarelo ring-amarelo/70"
+                      : "bg-violet-500/25 text-white ring-violet-400/60"
+                    : "bg-white/5 text-white/70 ring-white/10"
+                }`}
+              >
+                {{ trafego: "🎯 ", recorrente: "🔁 ", indicacao: "🤝 ", avulsa: "🛍️ " }[o]}
+                {ORIGEM_VENDA[o].curto}
+                <span className="mt-0.5 block text-[10px] font-normal leading-tight text-white/50">{ORIGEM_VENDA[o].desc}</span>
+              </button>
+            ))}
+          </div>
+          {origem === "trafego" && <p className="mt-1.5 text-xs text-amarelo/80">Conta como venda real na Sala de tráfego.</p>}
+        </Secao>
+      )}
+
       {avulso && (
         <Secao titulo="Comprador (opcional)">
           <Cartao className="grid grid-cols-2 gap-3">
             <label className="block">
-              <span className="mb-1 block text-sm font-medium text-slate-700">Nome</span>
+              <span className="mb-1 block text-sm font-medium text-white/75">Nome</span>
               <input value={compradorNome} onChange={(e) => setCompradorNome(e.target.value)} maxLength={80} autoComplete="off" className={classeCampo} />
             </label>
             <label className="block">
-              <span className="mb-1 block text-sm font-medium text-slate-700">WhatsApp</span>
+              <span className="mb-1 block text-sm font-medium text-white/75">WhatsApp</span>
               <input value={compradorTel} onChange={(e) => setCompradorTel(e.target.value)} inputMode="tel" autoComplete="off" className={classeCampo} />
             </label>
           </Cartao>
@@ -269,96 +347,89 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
 
       {habituais.length > 0 && (
         <div className="mb-4">
-          <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Sabores de sempre</div>
+          <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-white/50">Sabores de sempre</div>
           <div className="flex flex-wrap gap-2">
             {habituais.map((p) => (
-              <button key={p.id} type="button" onClick={() => mudar(p.id, 1)} className="rounded-full bg-roxo/10 px-3 py-2 text-sm font-medium text-roxo-escuro active:bg-roxo/20">
-                + {nome(p)} {qtd[p.id] ? <b className="text-roxo">({qtd[p.id]})</b> : null}
+              <button key={p.id} type="button" onClick={() => mudar(p.id, 1)} className="rounded-full bg-violet-500/15 px-3 py-2 text-sm font-medium text-white active:bg-violet-500/25">
+                + {nome(p)} {qtd[p.id] ? <b className="text-violet-300">({qtd[p.id]})</b> : null}
               </button>
             ))}
           </div>
         </div>
       )}
 
-      <nav className="-mx-4 mb-2 flex gap-2 overflow-x-auto px-4 pb-1">
-        {linhas.map((l) => {
-          const n = produtos.filter((p) => p.linha_id === l.id).reduce((s, p) => s + (qtd[p.id] ?? 0), 0);
-          return (
-            <button
-              key={l.id}
-              type="button"
-              onClick={() => setLinhaAtiva(l.id)}
-              className={`whitespace-nowrap rounded-full px-3 py-2 text-sm font-medium ${l.id === linha.id ? "bg-roxo text-white" : "bg-white text-slate-700 ring-1 ring-slate-200"}`}
-            >
-              {l.nome.replace("Sorvete ", "Sorv. ")}
-              {n > 0 && <span className="ml-1 rounded-full bg-amarelo px-1.5 text-xs text-roxo-escuro">{n}</span>}
-            </button>
-          );
-        })}
-      </nav>
+      <div className="relative mb-3">
+        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm">🔍</span>
+        <input
+          type="search"
+          value={buscaSabor}
+          onChange={(e) => setBuscaSabor(e.target.value)}
+          placeholder="Procurar sabor (ex.: ninho, cupuaçu, 10 L)"
+          enterKeyHint="search"
+          autoComplete="off"
+          className={`${classeCampo} min-h-12 pl-9 text-base`}
+        />
+      </div>
 
-      {linha.tamanhos.length > 1 && (
-        <div className="mb-2 flex gap-1 rounded-xl bg-slate-200/70 p-1">
-          {linha.tamanhos.map((t) => (
-            <button
-              key={t ?? "-"}
-              type="button"
-              onClick={() => setTamanho({ ...tamanho, [linha.id]: t })}
-              className={`flex-1 rounded-lg py-2 font-semibold ${t === tamanhoAtivo ? "bg-white text-roxo shadow-sm" : "text-slate-600"}`}
-            >
-              {t} L
-            </button>
-          ))}
-        </div>
-      )}
+      {achados ? (
+        <Cartao className="mb-5 divide-y divide-white/5 p-0">
+          {achados.map((p) => linhaProduto(p, true))}
+          {achados.length === 0 && <p className="p-4 text-center text-white/50">Nenhum sabor com “{buscaSabor.trim()}”.</p>}
+        </Cartao>
+      ) : (
+        <>
+          <nav className="-mx-4 mb-2 flex gap-2 overflow-x-auto px-4 pb-1">
+            {linhas.map((l) => {
+              const n = produtos.filter((p) => p.linha_id === l.id).reduce((s, p) => s + (qtd[p.id] ?? 0), 0);
+              return (
+                <button
+                  key={l.id}
+                  type="button"
+                  onClick={() => setLinhaAtiva(l.id)}
+                  className={`whitespace-nowrap rounded-full px-3 py-2 text-sm font-medium ${l.id === linha.id ? "bg-roxo text-white" : "bg-white/[0.06] text-white/75 ring-1 ring-white/10"}`}
+                >
+                  {l.nome.replace("Sorvete ", "Sorv. ")}
+                  {n > 0 && <span className="ml-1 rounded-full bg-amarelo px-1.5 text-xs text-roxo-escuro">{n}</span>}
+                </button>
+              );
+            })}
+          </nav>
 
-      <Cartao className="mb-5 divide-y divide-slate-100 p-0">
-        {daLinha.map((p) => {
-          const q = qtd[p.id] ?? 0;
-          const livre = disponivel(p.id);
-          return (
-            <div key={p.id} className={`flex items-center gap-2 px-3 py-2 ${q > 0 ? "bg-amarelo/10" : ""}`}>
-              <div className="min-w-0 flex-1">
-                <div className="truncate font-medium">{p.sabor}</div>
-                <div className={`text-xs ${livre - q < 0 ? "font-semibold text-red-700" : "text-slate-500"}`}>
-                  {formatarReais(precos.get(p.id)?.preco_centavos ?? p.preco_centavos)} · {livre} livre{livre === 1 ? "" : "s"}
-                </div>
-              </div>
-              <button type="button" aria-label={`Menos ${p.sabor}`} onClick={() => mudar(p.id, -1)} disabled={q === 0}
-                className="h-11 w-11 rounded-xl bg-slate-100 text-2xl font-semibold text-slate-700 disabled:opacity-30">
-                −
-              </button>
-              <input
-                aria-label={`Quantidade ${p.sabor}`}
-                inputMode="numeric"
-                value={q || ""}
-                placeholder="0"
-                onChange={(e) => definir(p.id, e.target.value)}
-                className="h-11 w-12 rounded-xl border border-slate-200 text-center text-lg font-bold"
-              />
-              <button type="button" aria-label={`Mais ${p.sabor}`} onClick={() => mudar(p.id, 1)}
-                className="h-11 w-11 rounded-xl bg-roxo text-2xl font-semibold text-white active:bg-roxo-escuro">
-                +
-              </button>
+          {linha.tamanhos.length > 1 && (
+            <div className="mb-2 flex gap-1 rounded-xl bg-white/5 p-1">
+              {linha.tamanhos.map((t) => (
+                <button
+                  key={t ?? "-"}
+                  type="button"
+                  onClick={() => setTamanho({ ...tamanho, [linha.id]: t })}
+                  className={`flex-1 rounded-lg py-2 font-semibold ${t === tamanhoAtivo ? "bg-amarelo/15 text-amarelo ring-1 ring-amarelo/60" : "text-white/60"}`}
+                >
+                  {t} L
+                </button>
+              ))}
             </div>
-          );
-        })}
-      </Cartao>
+          )}
+
+          <Cartao className="mb-5 divide-y divide-white/5 p-0">
+            {daLinha.map((p) => linhaProduto(p, false))}
+          </Cartao>
+        </>
+      )}
 
       {calc.itens.length > 0 && (
         <Secao titulo="Itens do pedido">
-          <Cartao className="divide-y divide-slate-100 p-0 text-sm">
+          <Cartao className="divide-y divide-white/5 p-0 text-sm">
             {calc.itens.map((i) => {
               const p = mapaProdutos.get(i.produto_id)!;
               return (
                 <div key={i.produto_id} className="flex items-center justify-between gap-2 px-4 py-2">
                   <span className="min-w-0">
                     <b>{i.quantidade}×</b> {p.linha.startsWith("Açaí mesclado") ? "Mesclado " : ""}{nome(p)}
-                    {i.desconto_centavos > 0 && <span className="block text-xs text-green-700">desconto −{formatarReais(i.desconto_centavos)}</span>}
+                    {i.desconto_centavos > 0 && <span className="block text-xs text-emerald-400">desconto −{formatarReais(i.desconto_centavos)}</span>}
                   </span>
                   <span className="flex shrink-0 items-center gap-3 tabular-nums">
                     {formatarReais(i.total_centavos)}
-                    <button type="button" onClick={() => setQtd({ ...qtd, [i.produto_id]: 0 })} className="p-1 text-slate-400" aria-label="Tirar">✕</button>
+                    <button type="button" onClick={() => setQtd({ ...qtd, [i.produto_id]: 0 })} className="p-1 text-white/40" aria-label="Tirar">✕</button>
                   </span>
                 </div>
               );
@@ -369,29 +440,29 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
 
       <Secao titulo="Entrega">
         <Cartao className="space-y-3">
-          <div className="flex gap-1 rounded-xl bg-slate-200/70 p-1">
+          <div className="flex gap-1 rounded-xl bg-white/5 p-1">
             {(["entrega", "retirada"] as const).map((t) => (
               <button key={t} type="button" onClick={() => setTipo(t)}
-                className={`flex-1 rounded-lg py-2.5 font-semibold ${tipo === t ? "bg-white text-roxo shadow-sm" : "text-slate-600"}`}>
+                className={`flex-1 rounded-lg py-2.5 font-semibold ${tipo === t ? "bg-amarelo/15 text-amarelo ring-1 ring-amarelo/60" : "text-white/60"}`}>
                 {t === "entrega" ? "Entrega" : "Retirada"}
               </button>
             ))}
           </div>
           <div className="grid grid-cols-2 gap-3">
             <label className="block">
-              <span className="mb-1 block text-sm font-medium text-slate-700">Data</span>
+              <span className="mb-1 block text-sm font-medium text-white/75">Data</span>
               <input type="date" value={data} onChange={(e) => setData(e.target.value)} className={classeCampo} />
             </label>
             <label className="block">
-              <span className="mb-1 block text-sm font-medium text-slate-700">Horário</span>
+              <span className="mb-1 block text-sm font-medium text-white/75">Horário</span>
               <input type="time" value={hora} min={config.horario_abertura} max={config.horario_fechamento} step={900}
                 onChange={(e) => setHora(e.target.value)} className={classeCampo} />
             </label>
           </div>
-          <p className="-mt-1 text-xs text-slate-500">Funcionamento das {config.horario_abertura} às {config.horario_fechamento}.</p>
+          <p className="-mt-1 text-xs text-white/50">Funcionamento das {config.horario_abertura} às {config.horario_fechamento}.</p>
           {tipo === "entrega" && (
             <label className="block">
-              <span className="mb-1 block text-sm font-medium text-slate-700">Taxa de entrega (R$)</span>
+              <span className="mb-1 block text-sm font-medium text-white/75">Taxa de entrega (R$)</span>
               <input
                 inputMode="decimal"
                 value={taxaTexto}
@@ -399,7 +470,7 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
                 placeholder={(calc.taxa_entrega_sugerida_centavos / 100).toFixed(2).replace(".", ",")}
                 className={classeCampo}
               />
-              <span className="mt-1 block text-xs text-slate-500">
+              <span className="mt-1 block text-xs text-white/50">
                 Sugerida pela distância: {formatarReais(calc.taxa_entrega_sugerida_centavos)}. Deixe vazio para usar a sugerida.
               </span>
             </label>
@@ -415,7 +486,7 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
             ["cartao_credito", `Cartão +${String(config.cartao_acrescimo_pct).replace(".", ",")}%`],
           ] as const).map(([f, rotulo]) => (
             <button key={f} type="button" onClick={() => setForma(f)}
-              className={`min-h-12 rounded-xl px-2 text-sm font-semibold ${forma === f ? "bg-roxo text-white" : "bg-white text-slate-700 ring-1 ring-slate-200"}`}>
+              className={`min-h-12 rounded-xl px-2 text-sm font-semibold ${forma === f ? "bg-roxo text-white" : "bg-white/[0.06] text-white/75 ring-1 ring-white/10"}`}>
               {rotulo}
             </button>
           ))}
@@ -426,13 +497,13 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
       <Cartao className="mb-4 space-y-1 text-sm tabular-nums">
         <div className="flex justify-between"><span>Produtos</span><span>{formatarReais(calc.subtotal_centavos)}</span></div>
         {calc.desconto_centavos > 0 && (
-          <div className="flex justify-between text-green-700"><span>Desconto de volume</span><span>−{formatarReais(calc.desconto_centavos)}</span></div>
+          <div className="flex justify-between text-emerald-400"><span>Desconto de volume</span><span>−{formatarReais(calc.desconto_centavos)}</span></div>
         )}
         {tipo === "entrega" && <div className="flex justify-between"><span>Entrega</span><span>{formatarReais(calc.taxa_entrega_centavos)}</span></div>}
         {calc.acrescimo_cartao_centavos > 0 && (
           <div className="flex justify-between"><span>Acréscimo do cartão</span><span>{formatarReais(calc.acrescimo_cartao_centavos)}</span></div>
         )}
-        <div className="flex justify-between border-t border-slate-100 pt-1 text-base font-bold"><span>Total</span><span>{formatarReais(calc.total_centavos)}</span></div>
+        <div className="flex justify-between border-t border-white/5 pt-1 text-base font-bold"><span>Total</span><span>{formatarReais(calc.total_centavos)}</span></div>
       </Cartao>
 
       <div className="space-y-2">
@@ -473,11 +544,11 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
         )}
       </div>
 
-      <div className="fixed inset-x-0 bottom-16 z-20 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur">
+      <div className="fixed inset-x-0 bottom-16 z-20 border-t border-white/10 bg-[#140619]/95 lg:bottom-0 lg:left-60 px-4 py-3 backdrop-blur">
         <div className="mx-auto flex max-w-2xl items-center gap-3">
           <div className="min-w-0 flex-1">
             <div className="text-lg font-bold tabular-nums">{formatarReais(calc.total_centavos)}</div>
-            <div className={`text-sm ${calc.abaixo_do_minimo ? "font-semibold text-red-700" : "text-slate-600"}`}>
+            <div className={`text-sm ${calc.abaixo_do_minimo ? "font-semibold text-red-400" : "text-white/60"}`}>
               {calc.total_caixas} caixa{calc.total_caixas === 1 ? "" : "s"}
               {calc.pedido_minimo != null && ` · mín. ${calc.pedido_minimo} ${calc.abaixo_do_minimo ? "✗" : "✓"}`}
             </div>

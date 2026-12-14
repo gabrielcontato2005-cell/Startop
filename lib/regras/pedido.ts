@@ -200,3 +200,13 @@ export function precoConsumidor<P extends ProdutoPreco & { preco_consumidor_cent
   const consumidor = new Map([...produtos].map(([id, p]) => [id, { ...p, preco_centavos: p.preco_consumidor_centavos ?? p.preco_centavos }]));
   return { produtos: consumidor, regras: [], pedido_minimo_manual: 0 };
 }
+
+/** De onde veio a venda, marcado na hora do pedido ("trafego" = cliente novo que chegou pelos anúncios). */
+export const ORIGENS_VENDA = ["trafego", "indicacao", "recorrente", "avulsa"] as const;
+export type OrigemVenda = (typeof ORIGENS_VENDA)[number];
+export const ORIGEM_VENDA: Record<OrigemVenda, { nome: string; curto: string; desc: string }> = {
+  trafego: { nome: "Cliente novo (tráfego)", curto: "Tráfego", desc: "Chegou pelos anúncios" },
+  indicacao: { nome: "Cliente novo (indicação/outro)", curto: "Indicação", desc: "Novo, mas não veio do anúncio" },
+  recorrente: { nome: "Cliente recorrente", curto: "Recorrente", desc: "Já comprava com a gente" },
+  avulsa: { nome: "Venda avulsa", curto: "Avulsa", desc: "Compra pontual, balcão" },
+};

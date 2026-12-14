@@ -95,40 +95,40 @@ export default async function Clientes({ searchParams }: PageProps<"/clientes">)
         <Vazio>
           Nenhum cliente aqui.{" "}
           {dono && filtro === "ativos" && !busca && (
-            <Link href="/clientes/importar" className="font-medium text-roxo underline">
+            <Link href="/clientes/importar" className="font-medium text-violet-300 underline">
               Importar da planilha ou do celular
             </Link>
           )}
         </Vazio>
       ) : (
-        <Cartao className="divide-y divide-slate-100 p-0">
+        <Cartao className="divide-y divide-white/5 p-0">
           {clientes.map((c) => (
-            <Link key={c.id} href={`/clientes/${c.id}`} className="block px-4 py-3 active:bg-slate-50">
+            <Link key={c.id} href={`/clientes/${c.id}`} className="block px-4 py-3 active:bg-white/[0.03]">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="truncate font-semibold">{c.nome_loja}</div>
-                  <div className="truncate text-sm text-slate-500">
+                  <div className="truncate text-sm text-white/50">
                     {[c.responsavel, formatarWhatsapp(c.whatsapp), c.bairro].filter(Boolean).join(" · ") || "Sem contato"}
                   </div>
                 </div>
                 <div className="shrink-0 text-right text-sm">
                   {filtro === "devendo" ? (
-                    <div className="font-semibold text-orange-700">{formatarReais(c.a_receber_centavos)}</div>
+                    <div className="font-semibold text-orange-300">{formatarReais(c.a_receber_centavos)}</div>
                   ) : (
                     <div className="font-semibold tabular-nums">{formatarReais(c.faturado_centavos)}</div>
                   )}
                   {filtro !== "devendo" && (
-                    <div className="text-xs text-slate-500">
+                    <div className="text-xs text-white/50">
                       {c.pedidos} compra{c.pedidos === 1 ? "" : "s"}
                     </div>
                   )}
-                  {dono && filtro !== "devendo" && <div className="text-xs text-green-700">lucro {formatarReais(c.lucro_centavos)}</div>}
+                  {dono && filtro !== "devendo" && <div className="text-xs text-emerald-400">lucro {formatarReais(c.lucro_centavos)}</div>}
                 </div>
               </div>
-              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-white/50">
                 {c.ultimo_pedido ? <span>Último pedido {formatarData(c.ultimo_pedido)} ({c.dias_sem_comprar} dia{c.dias_sem_comprar === 1 ? "" : "s"})</span> : <span>Nunca comprou</span>}
-                {c.sumido && <Etiqueta cor="bg-red-100 text-red-700">Sumido</Etiqueta>}
-                {!c.ativo && <Etiqueta cor="bg-slate-200 text-slate-600">Inativo</Etiqueta>}
+                {c.sumido && <Etiqueta cor="bg-red-500/15 text-red-400">Sumido</Etiqueta>}
+                {!c.ativo && <Etiqueta cor="bg-white/10 text-white/60">Inativo</Etiqueta>}
               </div>
             </Link>
           ))}

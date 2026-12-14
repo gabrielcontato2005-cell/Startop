@@ -41,14 +41,14 @@ export default async function Estoque({ searchParams }: PageProps<"/estoque">) {
           ...linhas.map((l) => ({ valor: l.id, rotulo: l.nome, href: `/estoque?linha=${l.id}` })),
         ]}
       />
-      <p className="mb-3 text-xs text-slate-500">Em vermelho: 2 ou menos.</p>
+      <p className="mb-3 text-xs text-white/50">Em vermelho: 2 ou menos.</p>
       {[...grupos].map(([titulo, lista]) => (
         <Secao key={titulo} titulo={titulo}>
-          <Cartao className="divide-y divide-slate-50 p-0">
+          <Cartao className="divide-y divide-white/5 p-0">
             {lista.map((p) => (
               <div key={p.id} className="flex items-center justify-between gap-2 px-4 py-2.5">
                 <span className="min-w-0">{p.sabor}</span>
-                <span className={`text-lg font-bold tabular-nums ${p.disponivel <= 2 ? "text-red-700" : ""}`}>{p.disponivel}</span>
+                <span className={`text-lg font-bold tabular-nums ${p.disponivel <= 2 ? "text-red-400" : ""}`}>{p.disponivel}</span>
               </div>
             ))}
           </Cartao>

@@ -31,7 +31,7 @@ import {
 } from "@/lib/regras/trafego";
 import { exemploAnterior, exemploTrafego, leadsDeExemplo } from "@/lib/regras/trafego-exemplo";
 import { exigirDono } from "@/lib/sessao";
-import AoVivo from "./ao-vivo";
+import AoVivo from "@/components/ao-vivo";
 
 export const metadata = { title: "Tráfego ao vivo" };
 
@@ -86,6 +86,34 @@ async function leadsEntre(ini: string, fim: string): Promise<LeadAoVivo[]> {
        from leads_atacado where criado_em >= $1 and criado_em < $2 order by criado_em desc limit 500`,
     [ini, fim],
   ).catch(() => []);
+}
+
+/** Datas (AAAA-MM-DD) das vendas do sistema que entram no período. */
+function datasDasVendas(periodo: Periodo, hoje: string): [string, string] {
+  switch (periodo) {
+    case "hoje":
+      return [hoje, hoje];
+    case "ontem":
+      return [somarDias(hoje, -1), somarDias(hoje, -1)];
+    case "7d":
+      return [somarDias(hoje, -7), hoje];
+    case "30d":
+      return [somarDias(hoje, -30), hoje];
+    default:
+      return ["2000-01-01", hoje];
+  }
+}
+
+type VendaPorOrigem = { origem: string | null; pedidos: number; clientes: number; total: number };
+
+// vendas marcadas no pedido ("de onde veio a venda"); antes da migration a coluna não existe e o bloco some
+async function vendasPorOrigem(ini: string, fim: string): Promise<VendaPorOrigem[] | null> {
+  return consultar<VendaPorOrigem>(
+    `select origem_venda as origem, count(*) as pedidos, count(distinct cliente_id) as clientes, coalesce(sum(total_centavos), 0) as total
+       from pedidos where status not in ('novo', 'cancelado') and data_agendada between $1 and $2
+      group by 1`,
+    [ini, fim],
+  ).catch(() => null);
 }
 
 const COMPARACAO: Record<Periodo, string> = { hoje: "vs ontem", ontem: "vs anteontem", "7d": "vs 7d antes", "30d": "vs 30d antes", tudo: "" };
@@ -154,6 +182,7 @@ export default async function Trafego({ searchParams }: PageProps<"/trafego">) {
   if (exemplo) linhasAntes = anterior ? exemploAnterior(periodo) : [];
 
   const [ini, fim] = janela(periodo);
+  const vendas = await vendasPorOrigem(...datasDasVendas(periodo, hoje));
   const [leads, leadsAntes] = exemplo
     ? [leadsDeExemplo(), anterior ? leadsDeExemplo().slice(2) : []]
     : await Promise.all([
@@ -359,6 +388,11 @@ export default async function Trafego({ searchParams }: PageProps<"/trafego">) {
             />
           </section>
 
+          {/* vendas reais marcadas no pedido */}
+          {vendas && (
+            <VendasReais vendas={vendas} gasto={n.gasto} exemplo={exemplo} />
+          )}
+
           {/* decisões */}
           <Bloco id="decisoes" titulo="Decisões para hoje">
             <div className="grid gap-3 md:grid-cols-3">
@@ -464,9 +498,67 @@ export default async function Trafego({ searchParams }: PageProps<"/trafego">) {
   );
 }
 
+/** O que o tráfego vendeu de verdade: pedidos marcados como "cliente novo (tráfego)" no sistema. */
+function VendasReais({ vendas, gasto, exemplo }: { vendas: VendaPorOrigem[]; gasto: number; exemplo: boolean }) {
+  const de = (o: string | null) => vendas.find((v) => v.origem === o);
+  const t = de("trafego");
+  const clientes = t?.clientes ?? 0;
+  const vendido = (t?.total ?? 0) / 100;
+  const custo = !exemplo && clientes ? gasto / clientes : null;
+  const retorno = !exemplo && gasto ? vendido / gasto : null;
+  const ordem: [string | null, string][] = [
+    ["trafego", "Tráfego"],
+    ["recorrente", "Recorrente"],
+    ["indicacao", "Indicação"],
+    ["avulsa", "Avulsa"],
+    [null, "Sem marca"],
+  ];
+  return (
+    <Bloco
+      id="vendas"
+      titulo="💰 Vendas reais do tráfego"
+      direita={<span className="text-xs text-white/45">marcadas no pedido</span>}
+    >
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <MiniNumero rotulo="Clientes novos do tráfego" valor={String(clientes)} detalhe={`${t?.pedidos ?? 0} pedidos`} />
+        <MiniNumero rotulo="Vendido para eles" valor={reais(vendido)} />
+        <MiniNumero rotulo="Custo por cliente" valor={custo != null ? reais(custo) : "—"} detalhe={exemplo ? "falta o token da Meta" : "verba ÷ clientes novos"} ouro />
+        <MiniNumero
+          rotulo="Retorno do anúncio"
+          valor={retorno != null ? `${retorno.toFixed(1).replace(".", ",")}x` : "—"}
+          detalhe={exemplo ? "falta o token da Meta" : "vendido ÷ verba"}
+          ouro
+        />
+      </div>
+      <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
+        {ordem
+          .map(([o, nome]) => [nome, de(o)] as const)
+          .filter(([, v]) => v)
+          .map(([nome, v]) => (
+            <span key={nome} className="rounded-full bg-white/5 px-2.5 py-1 text-white/70 ring-1 ring-white/10">
+              {nome}: <b className="text-white">{v!.pedidos}</b> pedidos · {reais(v!.total / 100)}
+            </span>
+          ))}
+      </div>
+      <p className="mt-2 text-[11px] text-white/40">Na hora da venda, marque &quot;Cliente novo (tráfego)&quot; para o pedido contar aqui.</p>
+    </Bloco>
+  );
+}
+
+function MiniNumero({ rotulo, valor, detalhe, ouro }: { rotulo: string; valor: string; detalhe?: string; ouro?: boolean }) {
+  return (
+    <div className={`rounded-2xl p-3 ring-1 ${ouro ? "bg-amarelo/10 ring-amarelo/40" : "bg-black/20 ring-white/10"}`}>
+      <div className="text-[11px] text-white/60">{rotulo}</div>
+      <div className={`text-xl font-extrabold tabular-nums ${ouro ? "text-amarelo" : ""}`}>{valor}</div>
+      {detalhe && <div className="text-[10px] text-white/40">{detalhe}</div>}
+    </div>
+  );
+}
+
 const MENU = [
   { id: "topo", nome: "Sala de tráfego", icone: "◉" },
   { id: "resumo", nome: "Resumo", icone: "▤" },
+  { id: "vendas", nome: "Vendas reais", icone: "💰" },
   { id: "decisoes", nome: "Decisões", icone: "⚡" },
   { id: "objetivos", nome: "Objetivos", icone: "◎" },
   { id: "criativos", nome: "Criativos", icone: "▶" },

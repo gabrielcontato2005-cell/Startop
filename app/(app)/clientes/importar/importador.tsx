@@ -38,7 +38,7 @@ export default function Importador({ whatsappsExistentes }: { whatsappsExistente
         setLeitura(null);
         setResultado(null);
       }}
-      className={`flex-1 rounded-lg py-2 text-sm font-medium ${origem === o ? "bg-white text-roxo shadow-sm" : "text-slate-600"}`}
+      className={`flex-1 rounded-lg py-2 text-sm font-medium ${origem === o ? "bg-amarelo/15 text-amarelo ring-1 ring-amarelo/60" : "text-white/60"}`}
     >
       {rotulo}
     </button>
@@ -51,7 +51,7 @@ export default function Importador({ whatsappsExistentes }: { whatsappsExistente
           {resultado.importados} cliente{resultado.importados === 1 ? "" : "s"} importado{resultado.importados === 1 ? "" : "s"}.
           {resultado.duplicados > 0 && ` ${resultado.duplicados} já existiam e ficaram de fora.`}
         </Aviso>
-        <Link href="/clientes" className="block text-center font-medium text-roxo underline">
+        <Link href="/clientes" className="block text-center font-medium text-violet-300 underline">
           Ver clientes
         </Link>
       </div>
@@ -60,13 +60,13 @@ export default function Importador({ whatsappsExistentes }: { whatsappsExistente
 
   return (
     <div className="space-y-4">
-      <div className="flex gap-1 rounded-xl bg-slate-200/70 p-1">
+      <div className="flex gap-1 rounded-xl bg-white/5 p-1">
         {aba("csv", "Planilha")}
         {aba("vcf", "Contatos")}
         {aba("texto", "Colar lista")}
       </div>
 
-      <Cartao className="space-y-3 text-sm text-slate-600">
+      <Cartao className="space-y-3 text-sm text-white/60">
         {origem === "csv" && (
           <>
             <p>
@@ -101,9 +101,9 @@ export default function Importador({ whatsappsExistentes }: { whatsappsExistente
       {leitura && separados && (
         <>
           <div className="grid grid-cols-3 gap-2 text-center text-sm">
-            <Cartao className="p-3"><div className="text-2xl font-bold text-green-700">{separados.novos.length}</div>novos</Cartao>
-            <Cartao className="p-3"><div className="text-2xl font-bold text-slate-500">{separados.duplicados.length}</div>já existem</Cartao>
-            <Cartao className="p-3"><div className="text-2xl font-bold text-amber-600">{leitura.erros.length}</div>avisos</Cartao>
+            <Cartao className="p-3"><div className="text-2xl font-bold text-emerald-400">{separados.novos.length}</div>novos</Cartao>
+            <Cartao className="p-3"><div className="text-2xl font-bold text-white/50">{separados.duplicados.length}</div>já existem</Cartao>
+            <Cartao className="p-3"><div className="text-2xl font-bold text-amarelo">{leitura.erros.length}</div>avisos</Cartao>
           </div>
           {leitura.erros.length > 0 && (
             <Aviso tipo="alerta">
@@ -116,11 +116,11 @@ export default function Importador({ whatsappsExistentes }: { whatsappsExistente
             </Aviso>
           )}
           {separados.novos.length > 0 && (
-            <Cartao className="max-h-80 divide-y divide-slate-100 overflow-y-auto p-0 text-sm">
+            <Cartao className="max-h-80 divide-y divide-white/5 overflow-y-auto p-0 text-sm">
               {separados.novos.slice(0, 200).map((c, i) => (
                 <div key={i} className="flex justify-between gap-2 px-4 py-2">
                   <span className="truncate">{c.nome_loja}</span>
-                  <span className="shrink-0 text-slate-500">{formatarWhatsapp(c.whatsapp) || "sem telefone"}</span>
+                  <span className="shrink-0 text-white/50">{formatarWhatsapp(c.whatsapp) || "sem telefone"}</span>
                 </div>
               ))}
             </Cartao>

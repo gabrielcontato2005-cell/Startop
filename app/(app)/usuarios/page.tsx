@@ -72,9 +72,9 @@ export default async function Usuarios() {
               <div className="mb-2 flex items-center justify-between">
                 <div>
                   <div className="font-semibold">{x.nome}</div>
-                  <div className="text-sm text-slate-500">{x.email}</div>
+                  <div className="text-sm text-white/50">{x.email}</div>
                 </div>
-                {!x.ativo && <Etiqueta cor="bg-slate-200 text-slate-600">Sem acesso</Etiqueta>}
+                {!x.ativo && <Etiqueta cor="bg-white/10 text-white/60">Sem acesso</Etiqueta>}
               </div>
               <Formulario acao={alterar} className="grid grid-cols-[1fr_auto_auto] items-end gap-2">
                 <input type="hidden" name="id" value={x.id} />

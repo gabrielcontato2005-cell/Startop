@@ -115,19 +115,19 @@ export async function lerCustos(): Promise<Record<string, number>> {
 export const NOME_CLIENTE_SQL = `case when c.consumidor_final then coalesce('Avulsa · ' || p.comprador_nome, 'Venda avulsa') else c.nome_loja end`;
 
 export const STATUS: Record<string, { nome: string; cor: string }> = {
-  novo: { nome: "Novo", cor: "bg-slate-100 text-slate-700" },
-  confirmado: { nome: "Confirmado", cor: "bg-blue-100 text-blue-800" },
-  separado: { nome: "Separado", cor: "bg-indigo-100 text-indigo-800" },
-  saiu_para_entrega: { nome: "Saiu p/ entrega", cor: "bg-amber-100 text-amber-800" },
-  aguardando_retirada: { nome: "Aguardando retirada", cor: "bg-amber-100 text-amber-800" },
-  entregue: { nome: "Entregue", cor: "bg-green-100 text-green-800" },
-  cancelado: { nome: "Cancelado", cor: "bg-red-100 text-red-700" },
+  novo: { nome: "Novo", cor: "bg-white/10 text-white/75" },
+  confirmado: { nome: "Confirmado", cor: "bg-sky-400/15 text-sky-200" },
+  separado: { nome: "Separado", cor: "bg-violet-400/15 text-violet-200" },
+  saiu_para_entrega: { nome: "Saiu p/ entrega", cor: "bg-amarelo/15 text-amarelo" },
+  aguardando_retirada: { nome: "Aguardando retirada", cor: "bg-amarelo/15 text-amarelo" },
+  entregue: { nome: "Entregue", cor: "bg-emerald-400/15 text-emerald-300" },
+  cancelado: { nome: "Cancelado", cor: "bg-red-500/15 text-red-400" },
 };
 
 export const PAGAMENTO: Record<string, { nome: string; cor: string }> = {
-  pago: { nome: "Pago", cor: "bg-green-100 text-green-800" },
-  a_receber: { nome: "A receber", cor: "bg-orange-100 text-orange-800" },
-  parcial: { nome: "Pago em parte", cor: "bg-orange-100 text-orange-800" },
+  pago: { nome: "Pago", cor: "bg-emerald-400/15 text-emerald-300" },
+  a_receber: { nome: "A receber", cor: "bg-orange-400/15 text-orange-200" },
+  parcial: { nome: "Pago em parte", cor: "bg-orange-400/15 text-orange-200" },
 };
 
 /** Próxima etapa do pedido, para o botão "avançar". */

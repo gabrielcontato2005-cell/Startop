@@ -26,20 +26,21 @@ export default function Navegacao({ perfil }: { perfil: Perfil }) {
   const item = (href: string, rotulo: string, icone: string) => (
     <Link
       href={href}
-      className={`flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-medium ${ativo(href) ? "text-roxo" : "text-slate-500"}`}
+      className={`flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-medium ${ativo(href) ? "text-amarelo" : "text-white/55"}`}
     >
       <Icone d={icone} />
       {rotulo}
     </Link>
   );
+  // no computador a barra some: o menu fica na lateral
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">
+    <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-[#140619]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
       <div className="mx-auto flex max-w-2xl items-end">
         {item("/", "Início", ICONES.inicio)}
         {item("/pedidos", "Pedidos", ICONES.pedidos)}
         {perfil !== "entregador" && (
-          <Link href="/pedidos/novo" className="-mt-5 flex flex-1 flex-col items-center gap-0.5 pb-2 text-[11px] font-semibold text-roxo">
-            <span className="flex h-14 w-14 items-center justify-center rounded-full bg-amarelo text-3xl font-light text-roxo-escuro shadow-lg ring-4 ring-white">
+          <Link href="/pedidos/novo" className="-mt-5 flex flex-1 flex-col items-center gap-0.5 pb-2 text-[11px] font-semibold text-amarelo">
+            <span className="flex h-14 w-14 items-center justify-center rounded-full bg-amarelo text-3xl font-light text-roxo-escuro shadow-lg ring-4 ring-[#140619]">
               +
             </span>
             Novo pedido

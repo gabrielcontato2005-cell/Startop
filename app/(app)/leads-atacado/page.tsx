@@ -36,7 +36,7 @@ const FILTROS = [
   { valor: "abertos", rotulo: "Sem retorno" },
 ];
 
-const CORES = { quente: "bg-red-100 text-red-800", morno: "bg-amber-100 text-amber-900", frio: "bg-sky-100 text-sky-800" };
+const CORES = { quente: "bg-red-500/15 text-red-300", morno: "bg-amarelo/15 text-amarelo", frio: "bg-sky-400/15 text-sky-200" };
 const STATUS = [
   { valor: "novo", rotulo: "Novo" },
   { valor: "em_contato", rotulo: "Em contato" },
@@ -95,7 +95,7 @@ export default async function LeadsAtacado({ searchParams }: PageProps<"/leads-a
       </div>
       {canais.length > 0 && (
         <Cartao className="mb-4 text-sm">
-          <div className="mb-1 font-medium text-slate-500">De onde vieram (30 dias)</div>
+          <div className="mb-1 font-medium text-white/50">De onde vieram (30 dias)</div>
           {canais.map((c) => (
             <div key={c.canal} className="flex justify-between py-0.5">
               <span className="capitalize">{c.canal}</span>
@@ -108,13 +108,13 @@ export default async function LeadsAtacado({ searchParams }: PageProps<"/leads-a
       )}
       {comecaram > 0 && (
         <Cartao className="mb-4 text-sm">
-          <div className="mb-1 font-medium text-slate-500">Onde desistem (30 dias)</div>
+          <div className="mb-1 font-medium text-white/50">Onde desistem (30 dias)</div>
           <div className="mb-2">
             {comecaram} começaram · {concluiram} terminaram ({pct(concluiram, comecaram)}) · {desistiram} pararam no meio
           </div>
           {desistencias.map((f) => (
             <div key={f.etapa} className="flex justify-between gap-3 py-0.5">
-              <span className="text-slate-600">Parou em: {TITULO_ETAPA[f.etapa] ?? f.etapa}</span>
+              <span className="text-white/60">Parou em: {TITULO_ETAPA[f.etapa] ?? f.etapa}</span>
               <span className="whitespace-nowrap tabular-nums">
                 {f.pararam} ({pct(f.pararam, comecaram)})
               </span>
@@ -133,9 +133,9 @@ export default async function LeadsAtacado({ searchParams }: PageProps<"/leads-a
                 <div>
                   <div className="font-semibold">
                     {l.nome}
-                    {l.instagram && <span className="font-normal text-slate-500"> · {l.instagram}</span>}
+                    {l.instagram && <span className="font-normal text-white/50"> · {l.instagram}</span>}
                   </div>
-                  <div className="text-sm text-slate-500">
+                  <div className="text-sm text-white/50">
                     {formatarDataHora(l.criado_em)}
                     {l.cidade && ` · ${l.cidade}`} · {l.canal}
                     {l.utm_campaign && ` · ${l.utm_campaign}`}
@@ -146,13 +146,13 @@ export default async function LeadsAtacado({ searchParams }: PageProps<"/leads-a
                   <Etiqueta cor={CORES[l.temperatura]}>
                     {l.temperatura} · {l.pontuacao}
                   </Etiqueta>
-                  {l.clicou_whatsapp_em && <Etiqueta cor="bg-green-100 text-green-800">✅ foi pro WhatsApp</Etiqueta>}
+                  {l.clicou_whatsapp_em && <Etiqueta cor="bg-emerald-400/15 text-emerald-300">✅ foi pro WhatsApp</Etiqueta>}
                 </div>
               </div>
               <dl className="mt-2 space-y-0.5 text-sm">
                 {PERGUNTAS_ATACADO.filter((p) => l.respostas[p.id] != null).map((p) => (
                   <div key={p.id} className="flex gap-2">
-                    <dt className="shrink-0 text-slate-500">{ROTULOS[p.id]}:</dt>
+                    <dt className="shrink-0 text-white/50">{ROTULOS[p.id]}:</dt>
                     <dd>{rotuloRespostaAtacado(p.id, l.respostas[p.id])}</dd>
                   </div>
                 ))}
@@ -168,14 +168,14 @@ export default async function LeadsAtacado({ searchParams }: PageProps<"/leads-a
                 </a>
                 <form action={mudarStatusLeadAtacado} className="flex items-center gap-1">
                   <input type="hidden" name="id" value={l.id} />
-                  <select name="status" defaultValue={l.status} className="min-h-9 rounded-xl border border-slate-300 bg-white px-2 text-sm">
+                  <select name="status" defaultValue={l.status} className="min-h-9 rounded-xl border border-white/15 bg-white/[0.06] px-2 text-sm">
                     {STATUS.map((s) => (
                       <option key={s.valor} value={s.valor}>
                         {s.rotulo}
                       </option>
                     ))}
                   </select>
-                  <button className="rounded-xl px-2 py-1.5 text-sm font-medium text-roxo ring-1 ring-roxo/30">Salvar</button>
+                  <button className="rounded-xl px-2 py-1.5 text-sm font-medium text-violet-300 ring-1 ring-violet-400/40">Salvar</button>
                 </form>
               </div>
             </Cartao>

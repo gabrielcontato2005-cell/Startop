@@ -5,7 +5,7 @@ import type { EstadoAcao } from "@/components/formulario";
 import { consultar, consultarUm, ehEstoqueInsuficiente, emTransacao, mensagemDoBanco } from "@/lib/db";
 import { ehUuid, lerCatalogo, lerConfig, lerRegras } from "@/lib/dados";
 import { lerReais } from "@/lib/regras/dinheiro";
-import { calcularPedido, precoConsumidor, precoDeCusto, type FormaPagamento, type RegraDesconto, type TipoPedido } from "@/lib/regras/pedido";
+import { ORIGENS_VENDA, calcularPedido, precoConsumidor, precoDeCusto, type FormaPagamento, type OrigemVenda, type RegraDesconto, type TipoPedido } from "@/lib/regras/pedido";
 import { normalizarWhatsapp } from "@/lib/regras/telefone";
 import { exigirEquipe, exigirUsuario } from "@/lib/sessao";
 
@@ -27,6 +27,8 @@ export type EnvioPedido = {
   /** venda avulsa: quem comprou (opcional) */
   comprador_nome?: string;
   comprador_telefone?: string;
+  /** de onde veio a venda; obrigatório no pedido novo (venda avulsa é sempre "avulsa") */
+  origem_venda?: OrigemVenda | null;
 };
 
 export type RespostaPedido = { ok: true; id: string } | { ok: false; erro: string; semEstoque?: boolean };
@@ -48,6 +50,7 @@ export async function salvarPedido(envio: EnvioPedido): Promise<RespostaPedido> 
   if (!Array.isArray(envio.itens) || envio.itens.some((i) => !ehUuid(i.produto_id) || !Number.isInteger(i.quantidade) || i.quantidade < 0 || i.quantidade > 10000)) {
     return { ok: false, erro: "Confira as quantidades." };
   }
+  if (envio.origem_venda != null && !ORIGENS_VENDA.includes(envio.origem_venda)) return { ok: false, erro: "Origem da venda inválida." };
   if (envio.taxa_entrega_centavos != null && (!Number.isInteger(envio.taxa_entrega_centavos) || envio.taxa_entrega_centavos < 0)) {
     return { ok: false, erro: "Taxa de entrega inválida." };
   }
@@ -69,6 +72,8 @@ export async function salvarPedido(envio: EnvioPedido): Promise<RespostaPedido> 
   const telefoneDigitado = cliente.consumidor_final ? (envio.comprador_telefone ?? "").trim() : "";
   const compradorTelefone = telefoneDigitado ? normalizarWhatsapp(telefoneDigitado) : null;
   if (telefoneDigitado && !compradorTelefone) return { ok: false, erro: "WhatsApp do comprador inválido." };
+  const origem: OrigemVenda | null = cliente.consumidor_final ? "avulsa" : (envio.origem_venda ?? null);
+  if (!envio.id && !origem) return { ok: false, erro: "Marque de onde veio a venda (tráfego, indicação, recorrente ou avulsa)." };
 
   let produtos = new Map(catalogo.map((p) => [p.id, p]));
   if (envio.itens.some((i) => i.quantidade > 0 && !produtos.get(i.produto_id)?.ativo)) {
@@ -143,10 +148,11 @@ export async function salvarPedido(envio: EnvioPedido): Promise<RespostaPedido> 
         dono && envio.forcar_estoque,
         u.id,
       ]);
+      // na edição sem marca (pedido antigo) a origem fica como estava
       await q(
-        `update pedidos set comprador_nome = $2, comprador_telefone = $3
-          where id = $1 and (comprador_nome, comprador_telefone) is distinct from ($2::text, $3::text)`,
-        [r.id, compradorNome, compradorTelefone],
+        `update pedidos set comprador_nome = $2, comprador_telefone = $3, origem_venda = coalesce($4, origem_venda)
+          where id = $1 and (comprador_nome, comprador_telefone, origem_venda) is distinct from ($2::text, $3::text, coalesce($4, origem_venda))`,
+        [r.id, compradorNome, compradorTelefone, origem],
       );
       return r.id;
     });

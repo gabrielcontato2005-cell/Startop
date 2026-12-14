@@ -63,10 +63,10 @@ export default async function FichaCliente({ params }: PageProps<"/clientes/[id]
   return (
     <Pagina titulo={c.nome_loja} voltar="/clientes" acao={<BotaoLink href={`/clientes/${id}/editar`} estilo="secundario">Editar</BotaoLink>}>
       <div className="mb-4 flex flex-wrap gap-2">
-        {m.sumido && <Etiqueta cor="bg-red-100 text-red-700">Sumido há {m.dias_sem_comprar} dias</Etiqueta>}
-        {!c.ativo && <Etiqueta cor="bg-slate-200 text-slate-600">Inativo</Etiqueta>}
-        {c.loja_propria && <Etiqueta cor="bg-roxo/15 text-roxo">Loja própria · preço de custo</Etiqueta>}
-        {aReceber && aReceber.valor > 0 && <Etiqueta cor="bg-orange-100 text-orange-800">A receber {formatarReais(aReceber.valor)}</Etiqueta>}
+        {m.sumido && <Etiqueta cor="bg-red-500/15 text-red-400">Sumido há {m.dias_sem_comprar} dias</Etiqueta>}
+        {!c.ativo && <Etiqueta cor="bg-white/10 text-white/60">Inativo</Etiqueta>}
+        {c.loja_propria && <Etiqueta cor="bg-violet-500/20 text-violet-300">Loja própria · preço de custo</Etiqueta>}
+        {aReceber && aReceber.valor > 0 && <Etiqueta cor="bg-orange-400/15 text-orange-200">A receber {formatarReais(aReceber.valor)}</Etiqueta>}
       </div>
 
       <div className="mb-5 grid grid-cols-2 gap-3">
@@ -103,8 +103,8 @@ export default async function FichaCliente({ params }: PageProps<"/clientes/[id]
         <Secao titulo="Sabores que mais compra">
           <Cartao className="flex flex-wrap gap-2">
             {sabores.map((s) => (
-              <span key={s.produto} className="rounded-full bg-roxo/10 px-3 py-1 text-sm font-medium text-roxo-escuro">
-                {s.produto} <span className="text-roxo">· {s.caixas}</span>
+              <span key={s.produto} className="rounded-full bg-violet-500/15 px-3 py-1 text-sm font-medium text-white">
+                {s.produto} <span className="text-violet-300">· {s.caixas}</span>
               </span>
             ))}
           </Cartao>
@@ -121,8 +121,8 @@ export default async function FichaCliente({ params }: PageProps<"/clientes/[id]
             {minimo != null && ` · mínimo para entrega: ${minimo} caixa${minimo > 1 ? "s" : ""}`}
             {c.pedido_minimo_manual != null && " (combinado)"}
           </div>
-          {c.observacoes && <div className="whitespace-pre-line text-slate-600">{c.observacoes}</div>}
-          <div className="text-slate-400">Cliente desde {formatarData(c.criado_em.slice(0, 10))}</div>
+          {c.observacoes && <div className="whitespace-pre-line text-white/60">{c.observacoes}</div>}
+          <div className="text-white/40">Cliente desde {formatarData(c.criado_em.slice(0, 10))}</div>
         </Cartao>
       </Secao>
 
@@ -130,11 +130,11 @@ export default async function FichaCliente({ params }: PageProps<"/clientes/[id]
         {pedidos.length === 0 ? (
           <Vazio>Nenhum pedido ainda.</Vazio>
         ) : (
-          <Cartao className="divide-y divide-slate-100 p-0">
+          <Cartao className="divide-y divide-white/5 p-0">
             {pedidos.map((p) => (
-              <Link key={p.id} href={`/pedidos/${p.id}`} className="flex items-center justify-between gap-2 px-4 py-3 active:bg-slate-50">
+              <Link key={p.id} href={`/pedidos/${p.id}`} className="flex items-center justify-between gap-2 px-4 py-3 active:bg-white/[0.03]">
                 <div>
-                  <div className="font-medium">{formatarData(p.data_agendada)} <span className="text-sm font-normal text-slate-400">nº {p.numero}</span></div>
+                  <div className="font-medium">{formatarData(p.data_agendada)} <span className="text-sm font-normal text-white/40">nº {p.numero}</span></div>
                   <div className="mt-0.5 flex gap-1">
                     <Etiqueta cor={STATUS[p.status].cor}>{STATUS[p.status].nome}</Etiqueta>
                     {p.status !== "cancelado" && <Etiqueta cor={PAGAMENTO[p.status_pagamento].cor}>{PAGAMENTO[p.status_pagamento].nome}</Etiqueta>}
@@ -142,9 +142,9 @@ export default async function FichaCliente({ params }: PageProps<"/clientes/[id]
                 </div>
                 <div className="text-right text-sm">
                   <div className="font-semibold tabular-nums">{formatarReais(p.total_centavos)}</div>
-                  <div className="text-slate-500">{p.total_caixas} cx</div>
+                  <div className="text-white/50">{p.total_caixas} cx</div>
                   {dono && p.status !== "novo" && p.status !== "cancelado" && (
-                    <div className={`text-xs ${p.status_pagamento === "pago" ? "text-green-700" : "text-slate-400"}`}>
+                    <div className={`text-xs ${p.status_pagamento === "pago" ? "text-emerald-400" : "text-white/40"}`}>
                       lucro {formatarReais(p.lucro_centavos)}{p.status_pagamento === "pago" ? "" : " a receber"}
                     </div>
                   )}
@@ -161,7 +161,7 @@ export default async function FichaCliente({ params }: PageProps<"/clientes/[id]
             <Formulario acao={marcarLojaPropria} className="space-y-3">
               <input type="hidden" name="id" value={id} />
               <input type="hidden" name="ligar" value={c.loja_propria ? "nao" : "sim"} />
-              <p className="text-sm text-slate-600">
+              <p className="text-sm text-white/60">
                 {c.loja_propria
                   ? "Os pedidos desta loja saem a preço de custo, sem desconto nem pedido mínimo, e ficam fora do faturamento e do lucro. Só o dono faz pedido para ela."
                   : "Para uma loja da própria StarTop: os pedidos passam a sair a preço de custo e ficam fora do faturamento e do lucro. Os pedidos já feitos não mudam."}
