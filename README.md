@@ -151,7 +151,7 @@ Para ligar, cadastre na Vercel:
 | Variável | O que é |
 | --- | --- |
 | `META_ADS_TOKEN` | Token com permissão `ads_read` (Gerenciador de Negócios → Usuários do sistema → Gerar token, marcando `ads_read`) |
-| `META_ADS_CONTAS` | Opcional. Contas a mostrar, com nome: `StarTop 01=968637145589874,StarTop 2=1982960025220784` (esse é o padrão) |
+| `META_ADS_CONTAS` | Opcional. Contas a mostrar, com nome: padrão `Distribuidora StarTop=968637145589874` (conta "01", ligada ao Instagram @distribuidora_startopcostav) |
 | `META_ADS_TOKEN_<id da conta>` | Opcional. Token próprio para uma conta de outro portfólio (`META_ADS_TOKEN_<id>`) |
 
 O painel tem um seletor de contas (todas juntas ou uma por vez). Conta sem acesso aparece num aviso e não derruba

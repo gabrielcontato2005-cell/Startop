@@ -35,7 +35,7 @@ export default function AoVivo({ segundos = 60, atualizadoEm }: { segundos?: num
         router.refresh();
         setResta(segundos);
       }}
-      className="flex items-center gap-2 rounded-full bg-red-500/15 px-3 py-1.5 text-xs font-bold tracking-wider text-red-400 ring-1 ring-red-500/40"
+      className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-red-500/15 px-3 py-1.5 text-xs font-bold tracking-wider text-red-400 ring-1 ring-red-500/40"
       title="Atualizar agora"
     >
       <span className="relative flex h-2 w-2">
@@ -43,7 +43,7 @@ export default function AoVivo({ segundos = 60, atualizadoEm }: { segundos?: num
         <span className="relative inline-flex h-2 w-2 rounded-full bg-red-500" />
       </span>
       AO VIVO
-      <span className="font-medium text-red-300/70">
+      <span className="hidden font-medium text-red-300/70 sm:inline">
         {hora} · {resta}s
       </span>
     </button>
