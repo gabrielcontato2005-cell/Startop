@@ -4,6 +4,8 @@ import {
   custoTexto,
   metricasVideo,
   montarAnuncio,
+  periodoAnterior,
+  variacao,
   resultadoDaLinha,
   resumirPorSegmento,
   segmentoDoObjetivo,
@@ -138,4 +140,16 @@ describe("placar com os dados de exemplo", () => {
 it("alcance mostra custo por mil", () => {
   expect(custoTexto(0.005, "pessoas alcançadas")).toMatch(/5,00 por mil pessoas alcançadas/);
   expect(custoTexto(6, "leads")).toMatch(/6,00 por lead/);
+});
+
+describe("período anterior", () => {
+  it("hoje compara com ontem; 7 dias com os 7 antes", () => {
+    expect(periodoAnterior("hoje", "2026-12-14")).toEqual({ since: "2026-12-13", until: "2026-12-13" });
+    expect(periodoAnterior("7d", "2026-12-14")).toEqual({ since: "2026-11-30", until: "2026-12-06" });
+    expect(periodoAnterior("tudo", "2026-12-14")).toBeNull();
+  });
+  it("variação", () => {
+    expect(variacao(120, 100)).toBeCloseTo(0.2);
+    expect(variacao(5, 0)).toBeNull();
+  });
 });

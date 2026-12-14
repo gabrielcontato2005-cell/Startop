@@ -91,3 +91,19 @@ export const LEADS_EXEMPLO = [
 export function leadsDeExemplo(agora = Date.now()) {
   return LEADS_EXEMPLO.map((l) => ({ ...l, utm_campaign: null, criado_em: new Date(agora - l.minutos * 60000).toISOString() }));
 }
+
+/** Período anterior de exemplo: os mesmos anúncios com um pouco menos de verba e de resultado. */
+export function exemploAnterior(periodo: keyof typeof FATOR): LinhaInsight[] {
+  const escala = (v: string | undefined, f: number) => (v == null ? v : String(Math.round(Number(v) * f * 100) / 100));
+  return exemploTrafego(periodo).linhas.map((l, i) => {
+    const f = 0.78 + (i % 4) * 0.09;
+    return {
+      ...l,
+      spend: escala(l.spend, 0.9),
+      impressions: escala(l.impressions, 0.9),
+      reach: escala(l.reach, 0.9),
+      inline_link_clicks: escala(l.inline_link_clicks, f),
+      actions: l.actions?.map((a) => ({ ...a, value: escala(a.value, f) ?? a.value })),
+    };
+  });
+}

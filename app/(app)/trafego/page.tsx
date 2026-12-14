@@ -1,6 +1,15 @@
 import Link from "next/link";
 import { consultar } from "@/lib/db";
-import { PERIODOS, contasAnuncios, lerTrafego, linkGerenciador, marketingApiAtiva, tokenDaConta, type Periodo } from "@/lib/meta-ads";
+import {
+  PERIODOS,
+  contasAnuncios,
+  lerAnterior,
+  lerTrafego,
+  linkGerenciador,
+  marketingApiAtiva,
+  tokenDaConta,
+  type Periodo,
+} from "@/lib/meta-ads";
 import { hojeSP, somarDias } from "@/lib/regras/horario";
 import {
   SEGMENTOS,
@@ -9,15 +18,18 @@ import {
   custoTexto,
   montarAnuncio,
   pct,
+  periodoAnterior,
   reais,
   resumirPorSegmento,
+  variacao,
   type Anuncio,
   type LeadsDoAnuncio,
+  type LinhaInsight,
   type ResumoSegmento,
   type Segmento,
   type Veredito,
 } from "@/lib/regras/trafego";
-import { exemploTrafego, leadsDeExemplo } from "@/lib/regras/trafego-exemplo";
+import { exemploAnterior, exemploTrafego, leadsDeExemplo } from "@/lib/regras/trafego-exemplo";
 import { exigirDono } from "@/lib/sessao";
 import AoVivo from "./ao-vivo";
 
@@ -32,9 +44,10 @@ type LeadAoVivo = {
   criado_em: string;
 };
 
+const inicioDoDia = (d: string) => new Date(`${d}T00:00:00-03:00`).toISOString();
+
 function janela(periodo: Periodo): [string, string] {
   const hoje = hojeSP();
-  const inicioDoDia = (d: string) => new Date(`${d}T00:00:00-03:00`).toISOString();
   const agora = new Date().toISOString();
   switch (periodo) {
     case "hoje":
@@ -50,48 +63,36 @@ function janela(periodo: Periodo): [string, string] {
   }
 }
 
-async function leadsDoPeriodo(periodo: Periodo): Promise<LeadAoVivo[]> {
-  const [ini, fim] = janela(periodo);
-  const sql = (tabela: string, origem: string) =>
-    `select '${origem}' as origem, nome, temperatura, utm_content, utm_campaign, criado_em
-       from ${tabela} where criado_em >= $1 and criado_em < $2 order by criado_em desc limit 500`;
-  // cada tabela por conta: se uma migration ainda não rodou, o painel abre com a outra
-  // só os leads do atacado StarTop (o painel é da venda de açaí; a Ápice fica de fora)
-  return consultar<LeadAoVivo>(sql("leads_atacado", "atacado"), [ini, fim]).catch(() => []);
+/** Datas que a Meta usa para cada período (os de 7 e 30 dias terminam ontem). */
+function intervaloAtual(periodo: Periodo, hoje: string): [string, string] | null {
+  switch (periodo) {
+    case "hoje":
+      return [hoje, hoje];
+    case "ontem":
+      return [somarDias(hoje, -1), somarDias(hoje, -1)];
+    case "7d":
+      return [somarDias(hoje, -7), somarDias(hoje, -1)];
+    case "30d":
+      return [somarDias(hoje, -30), somarDias(hoje, -1)];
+    default:
+      return null;
+  }
 }
 
-export default async function Trafego({ searchParams }: PageProps<"/trafego">) {
-  await exigirDono();
-  const sp = await searchParams;
-  const periodo: Periodo = PERIODOS.some((p) => p.valor === sp.periodo) ? (sp.periodo as Periodo) : "hoje";
-  const forcarExemplo = sp.exemplo === "1";
-  const ligada = marketingApiAtiva();
-  const contas = contasAnuncios();
-  const contaSel = contas.find((c) => c.id === sp.conta)?.id ?? "todas";
-  const lidas = contaSel === "todas" ? contas.filter((c) => tokenDaConta(c.id)) : contas.filter((c) => c.id === contaSel);
-  let exemplo = forcarExemplo || !ligada;
-  let erro: string | null = null;
-  let falhas: { conta: { id: string; nome: string }; erro: string }[] = [];
+// só os leads do atacado StarTop (o painel é da venda de açaí); se a migration não rodou, o painel abre vazio
+async function leadsEntre(ini: string, fim: string): Promise<LeadAoVivo[]> {
+  return consultar<LeadAoVivo>(
+    `select 'atacado' as origem, nome, temperatura, utm_content, utm_campaign, criado_em
+       from leads_atacado where criado_em >= $1 and criado_em < $2 order by criado_em desc limit 500`,
+    [ini, fim],
+  ).catch(() => []);
+}
 
-  let dados: Pick<Awaited<ReturnType<typeof lerTrafego>>, "linhas" | "info"> = exemplo ? exemploTrafego(periodo) : { linhas: [], info: new Map() };
-  if (!exemplo) {
-    const r = await lerTrafego(lidas, periodo);
-    falhas = r.falhas;
-    if (r.falhas.length === lidas.length) {
-      erro = r.falhas.map((f) => `${f.conta.nome}: ${f.erro}`).join(" · ") || "nenhuma conta com token";
-      exemplo = true;
-      dados = exemploTrafego(periodo);
-    } else {
-      dados = r;
-    }
-  }
+const COMPARACAO: Record<Periodo, string> = { hoje: "vs ontem", ontem: "vs anteontem", "7d": "vs 7d antes", "30d": "vs 30d antes", tudo: "" };
 
-  const leads: LeadAoVivo[] = exemplo
-    ? leadsDeExemplo()
-    : await leadsDoPeriodo(periodo);
-
-  const ativos = dados.linhas.filter((l) => Number(l.spend ?? 0) > 0 || Number(l.impressions ?? 0) > 0);
-  const chaves = ativos.map((l) => ({ id: l.ad_id, nome: l.ad_name, campanhaId: l.campaign_id, campanha: l.campaign_name }));
+/** Liga cada lead ao anúncio de onde veio e soma os leads por anúncio. */
+function ligarLeads(leads: LeadAoVivo[], linhas: LinhaInsight[]) {
+  const chaves = linhas.map((l) => ({ id: l.ad_id, nome: l.ad_name, campanhaId: l.campaign_id, campanha: l.campaign_name }));
   const porAnuncio = new Map<string, LeadsDoAnuncio>();
   const anuncioDoLead = new Map<LeadAoVivo, string | null>();
   for (const l of leads) {
@@ -103,202 +104,374 @@ export default async function Trafego({ searchParams }: PageProps<"/trafego">) {
     if (l.temperatura === "quente") c.quentes++;
     porAnuncio.set(id, c);
   }
+  return { porAnuncio, anuncioDoLead };
+}
+
+/** Os 4 números do topo, calculados igual para o período atual e para o anterior. */
+function numeros(anuncios: Anuncio[], leads: LeadAoVivo[], anuncioDoLead: Map<LeadAoVivo, string | null>) {
+  const gasto = anuncios.reduce((s, a) => s + a.gasto, 0);
+  const gastoLeads = anuncios.filter((a) => a.segmento === "leads").reduce((s, a) => s + a.gasto, 0);
+  const deAnuncio = leads.filter((l) => anuncioDoLead.get(l));
+  const quentesDeAnuncio = deAnuncio.filter((l) => l.temperatura === "quente").length;
+  return {
+    gasto,
+    leads: leads.length,
+    deAnuncio: deAnuncio.length,
+    custoLead: deAnuncio.length && gastoLeads ? gastoLeads / deAnuncio.length : null,
+    custoQuente: quentesDeAnuncio && gastoLeads ? gastoLeads / quentesDeAnuncio : null,
+  };
+}
+
+export default async function Trafego({ searchParams }: PageProps<"/trafego">) {
+  await exigirDono();
+  const sp = await searchParams;
+  const periodo: Periodo = PERIODOS.some((p) => p.valor === sp.periodo) ? (sp.periodo as Periodo) : "hoje";
+  const forcarExemplo = sp.exemplo === "1";
+  const ligada = marketingApiAtiva();
+  const contas = contasAnuncios();
+  const contaSel = contas.find((c) => c.id === sp.conta)?.id ?? "todas";
+  const lidas = contaSel === "todas" ? contas.filter((c) => tokenDaConta(c.id)) : contas.filter((c) => c.id === contaSel);
+  const hoje = hojeSP();
+  const anterior = periodoAnterior(periodo, hoje);
+  let exemplo = forcarExemplo || !ligada;
+  let erro: string | null = null;
+  let falhas: { conta: { id: string; nome: string }; erro: string }[] = [];
+
+  let dados: Pick<Awaited<ReturnType<typeof lerTrafego>>, "linhas" | "info"> = exemplo ? exemploTrafego(periodo) : { linhas: [], info: new Map() };
+  let linhasAntes: LinhaInsight[] = [];
+  if (!exemplo) {
+    const [r, antes] = await Promise.all([lerTrafego(lidas, periodo), lerAnterior(lidas, anterior)]);
+    falhas = r.falhas;
+    if (r.falhas.length === lidas.length) {
+      erro = r.falhas.map((f) => `${f.conta.nome}: ${f.erro}`).join(" · ") || "nenhuma conta com token";
+      exemplo = true;
+      dados = exemploTrafego(periodo);
+    } else {
+      dados = r;
+      linhasAntes = antes;
+    }
+  }
+  if (exemplo) linhasAntes = anterior ? exemploAnterior(periodo) : [];
+
+  const [ini, fim] = janela(periodo);
+  const [leads, leadsAntes] = exemplo
+    ? [leadsDeExemplo(), anterior ? leadsDeExemplo().slice(2) : []]
+    : await Promise.all([
+        leadsEntre(ini, fim),
+        anterior ? leadsEntre(inicioDoDia(anterior.since), inicioDoDia(somarDias(anterior.until, 1))) : Promise.resolve([]),
+      ]);
+
+  const ativos = dados.linhas.filter((l) => Number(l.spend ?? 0) > 0 || Number(l.impressions ?? 0) > 0);
+  const { porAnuncio, anuncioDoLead } = ligarLeads(leads, ativos);
   const anuncios = ativos.map((l) => montarAnuncio(l, dados.info.get(l.ad_id), porAnuncio.get(l.ad_id)));
   const segmentos = resumirPorSegmento(anuncios);
   const segAtivo: Segmento =
     (segmentos.find((s) => s.segmento === sp.seg)?.segmento as Segmento | undefined) ?? segmentos[0]?.segmento ?? "leads";
   const atual = segmentos.find((s) => s.segmento === segAtivo);
 
-  const gasto = anuncios.reduce((s, a) => s + a.gasto, 0);
+  const ativosAntes = linhasAntes.filter((l) => Number(l.spend ?? 0) > 0 || Number(l.impressions ?? 0) > 0);
+  const ligAntes = ligarLeads(leadsAntes, ativosAntes);
+  const anunciosAntes = ativosAntes.map((l) => montarAnuncio(l, undefined, ligAntes.porAnuncio.get(l.ad_id)));
+  const antesPorId = new Map(anunciosAntes.map((a) => [a.id, a]));
+
+  const n = numeros(anuncios, leads, anuncioDoLead);
+  const tem = anterior != null && (anunciosAntes.length > 0 || leadsAntes.length > 0);
+  const nAntes = tem ? numeros(anunciosAntes, leadsAntes, ligAntes.anuncioDoLead) : null;
   const alcance = anuncios.reduce((s, a) => s + a.alcance, 0);
   const leadsQuentes = leads.filter((l) => l.temperatura === "quente").length;
-  const leadsDeAnuncio = [...anuncioDoLead.values()].filter(Boolean).length;
-  const gastoLeads = segmentos.filter((s) => s.segmento === "leads").reduce((s, x) => s + x.gasto, 0);
-  const quentesDeAnuncio = segmentos.reduce((s, x) => s + x.leads.quentes, 0);
+  const comparacao = COMPARACAO[periodo];
 
   const decisoes = segmentos
     .flatMap((s) => s.anuncios)
     .filter((a) => a.status === "ACTIVE" && (a.veredito.tipo === "escalar" || a.veredito.tipo === "pausar" || a.veredito.tipo === "atencao"))
     .sort((a, b) => ORDEM_DECISAO[a.veredito.tipo] - ORDEM_DECISAO[b.veredito.tipo] || b.gasto - a.gasto);
+  const porTipo = (t: Veredito["tipo"]) => decisoes.filter((a) => a.veredito.tipo === t);
+
+  const campeao = segmentos
+    .flatMap((s) => s.anuncios.slice(0, 1).map((a) => ({ a, s })))
+    .filter(({ a }) => a.resultados > 0)
+    .sort((x, y) => y.a.nota - x.a.nota || y.a.resultados - x.a.resultados)[0];
 
   const href = (mudar: Record<string, string>) => {
     const q = new URLSearchParams({ periodo, seg: segAtivo, conta: contaSel, ...(forcarExemplo ? { exemplo: "1" } : {}), ...mudar });
     return `/trafego?${q}`;
   };
-
-  const contaAtual = contas.find((c) => c.id === contaSel);
-  const porTipo = (t: Veredito["tipo"]) => decisoes.filter((a) => a.veredito.tipo === t);
+  const contaAtual = contas.find((c) => c.id === contaSel) ?? (contas.length === 1 ? contas[0] : undefined);
+  const contaLink = contaAtual?.id ?? contas[0]?.id ?? "";
+  const datas = intervaloAtual(periodo, hoje);
+  const textoDatas = !datas ? "Todo o período" : datas[0] === datas[1] ? dataLonga(datas[0]) : `${dataCurta(datas[0])} – ${dataCurta(datas[1])}`;
 
   return (
-    <div className="min-h-dvh bg-[radial-gradient(ellipse_at_top,#3a1450_0%,#1a0822_45%,#0e0513_100%)] text-white">
-      <div className="mx-auto w-full max-w-6xl px-4 pb-28 pt-4 lg:px-6">
-        {/* topo */}
-        <header className="mb-5 flex flex-wrap items-center gap-3">
-          <Link href="/mais" className="-ml-1 rounded-full p-1 text-2xl leading-none text-white/60" aria-label="Voltar">
-            ‹
+    <div className="min-h-dvh bg-[radial-gradient(ellipse_at_top_right,#3a1450_0%,#1a0822_45%,#0e0513_100%)] text-white">
+      <div className="mx-auto flex w-full max-w-[90rem]">
+        {/* menu lateral (computador) */}
+        <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-white/5 bg-black/20 px-4 py-6 lg:flex">
+          <Link href="/mais" className="mb-8 block px-2">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/atacado/logo-startop.png" alt="StarTop" className="h-11 w-auto" />
+            <span className="mt-1 block whitespace-nowrap text-[10px] font-bold tracking-[0.12em] text-amarelo">DISTRIBUIDORA · ATACADO</span>
           </Link>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/atacado/logo-startop.png" alt="StarTop" className="h-9 w-auto" />
-          <div className="flex flex-1 items-center gap-2">
-            <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">Sala de tráfego</h1>
-            <AoVivo atualizadoEm={new Date().toISOString()} />
-          </div>
-          <nav className="flex w-full gap-1 rounded-2xl bg-white/5 p-1 text-sm ring-1 ring-white/10 sm:w-auto">
-            {PERIODOS.map((p) => (
-              <Link
-                key={p.valor}
-                href={href({ periodo: p.valor })}
-                className={`flex-1 whitespace-nowrap rounded-xl px-3 py-1.5 text-center font-semibold sm:flex-none ${
-                  p.valor === periodo ? "bg-amarelo/15 text-amarelo ring-1 ring-amarelo/70" : "text-white/60"
-                }`}
+          <nav className="space-y-1 text-sm">
+            {MENU.map((m, i) => (
+              <a
+                key={m.id}
+                href={`#${m.id}`}
+                className={`flex items-center gap-3 rounded-xl px-3 py-2.5 ${i === 0 ? "bg-violet-500/20 font-semibold text-white ring-1 ring-violet-400/30" : "text-white/60 hover:bg-white/5 hover:text-white"}`}
               >
-                {p.rotulo}
-              </Link>
+                <span className="w-5 text-center">{m.icone}</span>
+                {m.nome}
+                {i === 0 && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-amarelo" />}
+              </a>
             ))}
+            <a href={linkGerenciador(contaLink)} target="_blank" rel="noopener" className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-white/60 hover:bg-white/5 hover:text-white">
+              <span className="w-5 text-center">∞</span>Gerenciador ↗
+            </a>
+            <Link href="/mais" className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-white/60 hover:bg-white/5 hover:text-white">
+              <span className="w-5 text-center">‹</span>Voltar ao sistema
+            </Link>
           </nav>
-        </header>
-
-        {exemplo && (
-          <div className="mb-4 rounded-2xl bg-amarelo/10 p-3 text-sm text-amarelo ring-1 ring-amarelo/30">
-            {erro ? (
-              <>
-                <b>A Meta recusou a leitura:</b> {erro}. Mostrando números de exemplo até o token ser corrigido na Vercel.
-              </>
-            ) : ligada ? (
-              <>
-                <b>Números de exemplo</b> (você abriu com ?exemplo=1). <Link className="underline" href={`/trafego?periodo=${periodo}`}>Ver os reais</Link>
-              </>
-            ) : (
-              <>
-                <b>Números de exemplo.</b> Para ver os seus, cadastre <code>META_ADS_TOKEN</code> na Vercel (token com permissão ads_read) e faça um novo
-                deploy.
-              </>
-            )}
-          </div>
-        )}
-        {!exemplo && falhas.length > 0 && (
-          <div className="mb-4 rounded-2xl bg-red-500/10 p-3 text-xs text-red-200 ring-1 ring-red-500/30">
-            Não consegui ler: {falhas.map((f) => `${f.conta.nome} (${f.erro})`).join(" · ")}. As outras contas aparecem normalmente.
-          </div>
-        )}
-
-        {/* números */}
-        <section className="mb-5 grid grid-cols-2 gap-3 rounded-3xl bg-white/[0.04] p-3 ring-1 ring-white/10 lg:grid-cols-4 lg:p-4">
-          <Kpi icone="$" rotulo="Investido" valor={reais(gasto)} detalhe={`${anuncios.length} anúncios no ar · ${compacto(alcance)} pessoas`} />
-          <Kpi icone="👥" rotulo="Leads" valor={String(leads.length)} detalhe={`${leadsDeAnuncio} ligados a um anúncio`} />
-          <Kpi
-            icone="🏷️"
-            rotulo="Custo por lead"
-            valor={leadsDeAnuncio && gastoLeads ? reais(gastoLeads / leadsDeAnuncio) : "—"}
-            detalhe="verba de leads ÷ leads do formulário"
-          />
-          <Kpi
-            icone="🔥"
-            ouro
-            rotulo="Lead quente"
-            valor={quentesDeAnuncio && gastoLeads ? reais(gastoLeads / quentesDeAnuncio) : "—"}
-            detalhe={`${leadsQuentes} quentes · o número que mais importa`}
-          />
-        </section>
-
-        {/* decisões */}
-        <Bloco titulo="Decisões para hoje">
-          <div className="grid gap-3 md:grid-cols-3">
-            <Decisao tipo="escalar" titulo="Escalar" vazio="Nenhum anúncio pronto para mais verba" itens={porTipo("escalar")} exemplo={exemplo} conta={contas[0]?.id ?? ""} />
-            <Decisao tipo="pausar" titulo="Pausar" vazio="Nenhum anúncio queimando verba" itens={porTipo("pausar")} exemplo={exemplo} conta={contas[0]?.id ?? ""} />
-            <Decisao tipo="atencao" titulo="Ajustar" vazio="Nenhum ajuste pendente" itens={porTipo("atencao")} exemplo={exemplo} conta={contas[0]?.id ?? ""} />
-          </div>
-          <p className="mt-2 text-[11px] text-white/40">O painel só lê a conta. Pausar ou aumentar verba é você quem faz no Gerenciador.</p>
-        </Bloco>
-
-        {/* objetivos */}
-        <Bloco titulo="Objetivos de campanha" direita={<span className="text-xs text-white/40">toque para ver os criativos</span>}>
-          {segmentos.length === 0 ? (
-            <p className="text-sm text-white/50">Nenhum anúncio gastou neste período.</p>
-          ) : (
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
-              {segmentos.map((s) => (
-                <CartaoObjetivo key={s.segmento} s={s} gastoTotal={gasto} ativo={s.segmento === segAtivo} href={href({ seg: s.segmento })} />
-              ))}
+          {campeao && (
+            <div className="mt-auto overflow-hidden rounded-2xl bg-gradient-to-b from-violet-700/60 to-roxo-escuro ring-1 ring-amarelo/30">
+              <div className="relative h-40 bg-black/30">
+                {campeao.a.miniatura ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={campeao.a.miniatura} alt="" className="h-full w-full object-cover opacity-90" />
+                ) : (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src="/atacado/logo-startop.png" alt="" className="mx-auto h-full w-2/3 object-contain opacity-80" />
+                )}
+                <span className="absolute left-2 top-2 rounded-md bg-amarelo px-1.5 py-0.5 text-[10px] font-black text-roxo-escuro">👑 CAMPEÃO</span>
+              </div>
+              <div className="p-3">
+                <div className="line-clamp-2 text-sm font-extrabold leading-tight">{campeao.a.nome}</div>
+                <div className="mt-1 text-xs text-amarelo">{custoTexto(campeao.a.custoPorResultado, campeao.a.resultado)}</div>
+                <div className="text-[10px] text-white/50">
+                  {compacto(campeao.a.resultados)} {campeao.a.resultado} · {reais(campeao.a.gasto)}
+                </div>
+              </div>
             </div>
           )}
-        </Bloco>
+        </aside>
 
-        {/* criativos */}
-        {atual && (
-          <Bloco
-            titulo={`👑 Criativos em destaque · ${SEGMENTOS.find((x) => x.id === atual.segmento)?.rotulo}`}
-            direita={<span className="text-xs text-white/50">média: {custoTexto(atual.custoMedio, atual.resultado)}</span>}
-          >
-            <div className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-2">
-              {atual.anuncios.map((a, i) => (
-                <CartaoCriativo key={a.id} a={a} posicao={i + 1} custoMedio={atual.custoMedio} exemplo={exemplo} />
-              ))}
+        <div className="min-w-0 flex-1 px-4 pb-28 pt-4 lg:px-8 lg:pt-6">
+          {/* topo */}
+          <header id="topo" className="mb-5 scroll-mt-4">
+            <div className="mb-4 flex items-center justify-between lg:hidden">
+              <Link href="/mais" className="flex items-center gap-2">
+                <span className="text-2xl leading-none text-white/60">‹</span>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/atacado/logo-startop.png" alt="StarTop" className="h-9 w-auto" />
+              </Link>
+              <a href={linkGerenciador(contaLink)} target="_blank" rel="noopener" className="rounded-full bg-white/5 px-3 py-1.5 text-xs font-semibold text-white/70 ring-1 ring-white/10">
+                ∞ Meta Ads
+              </a>
             </div>
-          </Bloco>
-        )}
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex min-w-0 flex-1 items-center gap-3">
+                <h1 className="text-2xl font-extrabold tracking-tight lg:text-3xl">Sala de tráfego</h1>
+                <AoVivo atualizadoEm={new Date().toISOString()} />
+              </div>
+              <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                <nav className="flex flex-1 gap-1 rounded-2xl bg-white/5 p-1 text-sm ring-1 ring-white/10 sm:flex-none">
+                  {PERIODOS.map((p) => (
+                    <Link
+                      key={p.valor}
+                      href={href({ periodo: p.valor })}
+                      className={`flex-1 whitespace-nowrap rounded-xl px-3 py-1.5 text-center font-semibold sm:flex-none ${
+                        p.valor === periodo ? "bg-amarelo/15 text-amarelo ring-1 ring-amarelo/70" : "text-white/60 hover:text-white"
+                      }`}
+                    >
+                      {p.rotulo}
+                    </Link>
+                  ))}
+                </nav>
+                <span className="hidden items-center gap-2 rounded-2xl bg-white/5 px-3 py-2 text-sm text-white/80 ring-1 ring-white/10 sm:flex">
+                  📅 {textoDatas}
+                </span>
+              </div>
+            </div>
+          </header>
 
-        {/* leads */}
-        <Bloco titulo="Leads chegando" direita={<span className="text-[10px] font-bold uppercase tracking-wider text-red-400">tempo real</span>}>
-          {leads.length === 0 ? (
-            <p className="text-sm text-white/50">Nenhum lead neste período.</p>
-          ) : (
-            <ul className="divide-y divide-white/5">
-              {leads.slice(0, 12).map((l, i) => {
-                const id = anuncioDoLead.get(l);
-                const anuncio = id ? anuncios.find((a) => a.id === id) : null;
-                return (
-                  <li key={i} className="flex items-center gap-3 py-2.5 text-sm">
-                    <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${COR_TEMPERATURA[l.temperatura] ?? "bg-white/40"}`} />
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate font-semibold">{l.nome}</div>
-                      <div className="truncate text-xs text-white/50">{anuncio ? `veio do anúncio “${anuncio.nome}”` : "origem sem anúncio identificado"}</div>
-                    </div>
-                    <span className="shrink-0 text-xs tabular-nums text-white/40">{haQuanto(l.criado_em)}</span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          <p className="mt-2 text-[11px] text-white/40">
-            Para ligar lead ao anúncio, use nos parâmetros de URL do anúncio:{" "}
-            <code className="text-white/70">utm_source=meta&amp;utm_campaign={"{{campaign.id}}"}&amp;utm_content={"{{ad.id}}"}</code>
-          </p>
-        </Bloco>
-
-        {/* rodapé */}
-        <footer className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white/[0.04] px-4 py-3 text-xs text-white/60 ring-1 ring-white/10">
-          <span className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-emerald-400" /> Meta atualiza a cada ~15 min · leads na hora · página a cada 1 min
-          </span>
-          <div className="flex flex-wrap items-center gap-2">
-            {contas.length > 1 && (
-              <div className="flex gap-1 rounded-xl bg-black/20 p-1">
-                {[{ id: "todas", nome: "Todas" }, ...contas].map((c) => (
-                  <Link
-                    key={c.id}
-                    href={href({ conta: c.id })}
-                    className={`rounded-lg px-2.5 py-1 font-semibold ${c.id === contaSel ? "bg-white/15 text-white" : "text-white/50"}`}
-                  >
-                    {c.nome}
+          {exemplo && (
+            <div className="mb-4 rounded-2xl bg-amarelo/10 p-3 text-sm text-amarelo ring-1 ring-amarelo/30">
+              {erro ? (
+                <>
+                  <b>A Meta recusou a leitura:</b> {erro}. Mostrando números de exemplo até o token ser corrigido na Vercel.
+                </>
+              ) : ligada ? (
+                <>
+                  <b>Números de exemplo</b> (você abriu com ?exemplo=1).{" "}
+                  <Link className="underline" href={`/trafego?periodo=${periodo}`}>
+                    Ver os reais
                   </Link>
+                </>
+              ) : (
+                <>
+                  <b>Números de exemplo.</b> Para ver os seus, cadastre <code>META_ADS_TOKEN</code> na Vercel (token com permissão ads_read) e faça um novo
+                  deploy.
+                </>
+              )}
+            </div>
+          )}
+          {!exemplo && falhas.length > 0 && (
+            <div className="mb-4 rounded-2xl bg-red-500/10 p-3 text-xs text-red-200 ring-1 ring-red-500/30">
+              Não consegui ler: {falhas.map((f) => `${f.conta.nome} (${f.erro})`).join(" · ")}. As outras contas aparecem normalmente.
+            </div>
+          )}
+
+          {/* números */}
+          <section id="resumo" className="mb-5 grid scroll-mt-4 grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-0 lg:divide-x lg:divide-white/10 lg:rounded-3xl lg:bg-white/[0.04] lg:p-2 lg:ring-1 lg:ring-white/10">
+            <Kpi
+              icone="$"
+              rotulo="Investido"
+              valor={reais(n.gasto)}
+              delta={nAntes ? variacao(n.gasto, nAntes.gasto) : null}
+              comparacao={comparacao}
+              detalhe={`${anuncios.length} anúncios · ${compacto(alcance)} pessoas`}
+              neutro
+            />
+            <Kpi
+              icone="👥"
+              rotulo="Leads"
+              valor={String(n.leads)}
+              delta={nAntes ? variacao(n.leads, nAntes.leads) : null}
+              comparacao={comparacao}
+              detalhe={`${n.deAnuncio} ligados a um anúncio`}
+            />
+            <Kpi
+              icone="🏷️"
+              rotulo="Custo por lead"
+              valor={n.custoLead != null ? reais(n.custoLead) : "—"}
+              delta={nAntes ? variacao(n.custoLead, nAntes.custoLead) : null}
+              comparacao={comparacao}
+              menorMelhor
+              detalhe="verba de leads ÷ leads"
+            />
+            <Kpi
+              icone="🔥"
+              ouro
+              rotulo="Lead quente"
+              valor={n.custoQuente != null ? reais(n.custoQuente) : "—"}
+              delta={nAntes ? variacao(n.custoQuente, nAntes.custoQuente) : null}
+              comparacao={comparacao}
+              menorMelhor
+              detalhe={`${leadsQuentes} quentes · o que mais importa`}
+            />
+          </section>
+
+          {/* decisões */}
+          <Bloco id="decisoes" titulo="Decisões para hoje">
+            <div className="grid gap-3 md:grid-cols-3">
+              <Decisao tipo="escalar" titulo="Escalar" texto="Aumentar orçamento dos melhores anúncios" itens={porTipo("escalar")} exemplo={exemplo} conta={contaLink} />
+              <Decisao tipo="pausar" titulo="Pausar" texto="Pausar anúncios com baixo desempenho" itens={porTipo("pausar")} exemplo={exemplo} conta={contaLink} />
+              <Decisao tipo="atencao" titulo="Ajustar" texto="Testar novas variações e públicos" itens={porTipo("atencao")} exemplo={exemplo} conta={contaLink} />
+            </div>
+            <p className="mt-2 text-[11px] text-white/40">Toque num bloco para ver quais anúncios e por quê. O painel só lê a conta: pausar ou aumentar verba é você quem faz no Gerenciador.</p>
+          </Bloco>
+
+          {/* objetivos */}
+          <Bloco id="objetivos" titulo="Objetivos de campanha" direita={<span className="text-xs text-white/40">barra = fatia da verba</span>}>
+            {segmentos.length === 0 ? (
+              <p className="text-sm text-white/50">Nenhum anúncio gastou neste período.</p>
+            ) : (
+              <div className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-1 lg:mx-0 lg:grid lg:grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] lg:overflow-visible lg:px-0">
+                {segmentos.map((s) => (
+                  <CartaoObjetivo key={s.segmento} s={s} gastoTotal={n.gasto} ativo={s.segmento === segAtivo} href={`${href({ seg: s.segmento })}#criativos`} />
                 ))}
               </div>
             )}
-            <a
-              href={linkGerenciador(contaAtual?.id ?? contas[0]?.id ?? "")}
-              target="_blank"
-              rel="noopener"
-              className="rounded-xl px-3 py-1.5 font-semibold text-white ring-1 ring-white/20"
+          </Bloco>
+
+          {/* criativos */}
+          {atual && (
+            <Bloco
+              id="criativos"
+              titulo={`👑 Criativos em destaque · ${SEGMENTOS.find((x) => x.id === atual.segmento)?.rotulo}`}
+              direita={<span className="whitespace-nowrap text-xs text-white/50">Ordenar por: Desempenho</span>}
             >
-              Ver no Meta Ads ↗
-            </a>
-          </div>
-        </footer>
+              <div className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-2">
+                {atual.anuncios.map((a, i) => (
+                  <CartaoCriativo
+                    key={a.id}
+                    a={a}
+                    posicao={i + 1}
+                    custoMedio={atual.custoMedio}
+                    exemplo={exemplo}
+                    delta={variacao(a.custoPorResultado, antesPorId.get(a.id)?.custoPorResultado ?? null)}
+                    comparacao={comparacao}
+                  />
+                ))}
+              </div>
+              <p className="mt-1 text-[11px] text-white/40">Média do objetivo: {custoTexto(atual.custoMedio, atual.resultado)}. Do melhor para o pior.</p>
+            </Bloco>
+          )}
+
+          {/* leads */}
+          <Bloco id="leads" titulo="Leads chegando" direita={<span className="text-[10px] font-bold uppercase tracking-wider text-red-400">tempo real</span>}>
+            {leads.length === 0 ? (
+              <p className="text-sm text-white/50">Nenhum lead neste período.</p>
+            ) : (
+              <ul className="grid gap-x-6 lg:grid-cols-2">
+                {leads.slice(0, 12).map((l, i) => {
+                  const id = anuncioDoLead.get(l);
+                  const anuncio = id ? anuncios.find((a) => a.id === id) : null;
+                  return (
+                    <li key={i} className="flex items-center gap-3 border-b border-white/5 py-2.5 text-sm">
+                      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${COR_TEMPERATURA[l.temperatura] ?? "bg-white/40"}`} />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-semibold">{l.nome}</div>
+                        <div className="truncate text-xs text-white/50">{anuncio ? `veio do anúncio “${anuncio.nome}”` : "origem sem anúncio identificado"}</div>
+                      </div>
+                      <span className="shrink-0 text-xs tabular-nums text-white/40">{haQuanto(l.criado_em)}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            <p className="mt-2 text-[11px] text-white/40">
+              Para ligar lead ao anúncio, use nos parâmetros de URL do anúncio:{" "}
+              <code className="break-all text-white/70">utm_source=meta&amp;utm_campaign={"{{campaign.id}}"}&amp;utm_content={"{{ad.id}}"}</code>
+            </p>
+          </Bloco>
+
+          {/* rodapé */}
+          <footer className="flex flex-wrap items-center justify-between gap-3 px-1 text-xs text-white/60">
+            <span className="flex items-center gap-2">
+              <span className="h-2 w-2 rounded-full bg-emerald-400" /> Dados atualizados agora · Meta a cada ~15 min · leads na hora
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {contas.length > 1 ? (
+                <div className="flex gap-1 rounded-xl bg-white/5 p-1 ring-1 ring-white/10">
+                  {[{ id: "todas", nome: "Todas" }, ...contas].map((c) => (
+                    <Link key={c.id} href={href({ conta: c.id })} className={`rounded-lg px-2.5 py-1 font-semibold ${c.id === contaSel ? "bg-white/15 text-white" : "text-white/50"}`}>
+                      {c.nome}
+                    </Link>
+                  ))}
+                </div>
+              ) : (
+                <span className="rounded-xl bg-white/5 px-3 py-1.5 ring-1 ring-white/10">
+                  Conta de anúncios: <b className="text-white/90">{contas[0]?.nome ?? "—"}</b>
+                </span>
+              )}
+              <a href={linkGerenciador(contaLink)} target="_blank" rel="noopener" className="rounded-xl bg-white/5 px-3 py-1.5 font-semibold text-white ring-1 ring-white/20">
+                <span className="text-sky-400">∞</span> Ver no Meta Ads
+              </a>
+            </div>
+          </footer>
+        </div>
       </div>
     </div>
   );
 }
+
+const MENU = [
+  { id: "topo", nome: "Sala de tráfego", icone: "◉" },
+  { id: "resumo", nome: "Resumo", icone: "▤" },
+  { id: "decisoes", nome: "Decisões", icone: "⚡" },
+  { id: "objetivos", nome: "Objetivos", icone: "◎" },
+  { id: "criativos", nome: "Criativos", icone: "▶" },
+  { id: "leads", nome: "Leads", icone: "👥" },
+];
 
 const ORDEM_DECISAO: Record<Veredito["tipo"], number> = { pausar: 0, escalar: 1, atencao: 2, manter: 3, aprendendo: 4 };
 
@@ -312,9 +485,16 @@ const COR_VEREDITO: Record<Veredito["tipo"], string> = {
 const COR_TEMPERATURA: Record<string, string> = { quente: "bg-red-500", morno: "bg-amarelo", frio: "bg-sky-400" };
 const ICONE_SEGMENTO: Record<Segmento, string> = { vendas: "🛒", leads: "📋", trafego: "👆", engajamento: "❤️", reconhecimento: "📣", app: "📱" };
 
-function Bloco({ titulo, direita, children }: { titulo: string; direita?: React.ReactNode; children: React.ReactNode }) {
+function dataLonga(d: string) {
+  return new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`));
+}
+function dataCurta(d: string) {
+  return new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`));
+}
+
+function Bloco({ id, titulo, direita, children }: { id: string; titulo: string; direita?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="mb-5 rounded-3xl bg-white/[0.04] p-4 ring-1 ring-white/10 backdrop-blur">
+    <section id={id} className="mb-5 scroll-mt-4 rounded-3xl bg-white/[0.04] p-4 ring-1 ring-white/10 backdrop-blur">
       <div className="mb-3 flex items-center justify-between gap-2">
         <h2 className="text-sm font-bold sm:text-base">{titulo}</h2>
         {direita}
@@ -324,11 +504,49 @@ function Bloco({ titulo, direita, children }: { titulo: string; direita?: React.
   );
 }
 
-function Kpi({ icone, rotulo, valor, detalhe, ouro }: { icone: string; rotulo: string; valor: string; detalhe?: string; ouro?: boolean }) {
+/** Seta verde/vermelha com a variação. Em custo, cair é bom (verde). */
+function Delta({ v, comparacao, menorMelhor, neutro }: { v: number | null; comparacao: string; menorMelhor?: boolean; neutro?: boolean }) {
+  if (v == null || !comparacao) return <div className="text-[11px] text-white/35">{comparacao ? `sem base ${comparacao}` : "período inteiro"}</div>;
+  const subiu = v > 0.0005;
+  const caiu = v < -0.0005;
+  const bom = menorMelhor ? caiu : subiu;
+  const cor = neutro || (!subiu && !caiu) ? "text-white/60" : bom ? "text-emerald-400" : "text-red-400";
   return (
-    <div className="flex items-start gap-3 rounded-2xl p-2">
+    <div className="text-[11px] tabular-nums">
+      <span className={`font-semibold ${cor}`}>
+        {subiu ? "↗" : caiu ? "↘" : "→"} {subiu ? "+" : ""}
+        {(v * 100).toFixed(1).replace(".", ",")}%
+      </span>{" "}
+      <span className="text-white/45">{comparacao}</span>
+    </div>
+  );
+}
+
+function Kpi({
+  icone,
+  rotulo,
+  valor,
+  detalhe,
+  ouro,
+  delta,
+  comparacao,
+  menorMelhor,
+  neutro,
+}: {
+  icone: string;
+  rotulo: string;
+  valor: string;
+  detalhe?: string;
+  ouro?: boolean;
+  delta: number | null;
+  comparacao: string;
+  menorMelhor?: boolean;
+  neutro?: boolean;
+}) {
+  return (
+    <div className="flex items-start gap-3 rounded-2xl bg-white/[0.04] p-3 ring-1 ring-white/10 lg:bg-transparent lg:px-5 lg:ring-0">
       <span
-        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-lg font-black ${
+        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-lg font-black lg:h-14 lg:w-14 lg:text-xl ${
           ouro ? "bg-gradient-to-br from-amarelo to-laranja text-roxo-escuro shadow-lg shadow-amarelo/20" : "bg-gradient-to-br from-violet-500 to-roxo text-white shadow-lg shadow-violet-900/40"
         }`}
       >
@@ -336,8 +554,9 @@ function Kpi({ icone, rotulo, valor, detalhe, ouro }: { icone: string; rotulo: s
       </span>
       <div className="min-w-0">
         <div className="text-xs text-white/60">{rotulo}</div>
-        <div className={`text-xl font-extrabold tabular-nums sm:text-2xl ${ouro ? "text-amarelo" : ""}`}>{valor}</div>
-        {detalhe && <div className="text-[11px] leading-tight text-white/45">{detalhe}</div>}
+        <div className={`text-xl font-extrabold tabular-nums lg:text-[1.7rem] lg:leading-tight ${ouro ? "text-amarelo" : ""}`}>{valor}</div>
+        <Delta v={delta} comparacao={comparacao} menorMelhor={menorMelhor} neutro={neutro} />
+        {detalhe && <div className="mt-0.5 hidden text-[10px] leading-tight text-white/35 sm:block">{detalhe}</div>}
       </div>
     </div>
   );
@@ -345,37 +564,34 @@ function Kpi({ icone, rotulo, valor, detalhe, ouro }: { icone: string; rotulo: s
 
 type Avaliado = Anuncio & { veredito: Veredito; nota: number };
 
-function Decisao({ tipo, titulo, vazio, itens, exemplo, conta }: { tipo: Veredito["tipo"]; titulo: string; vazio: string; itens: Avaliado[]; exemplo: boolean; conta: string }) {
+function Decisao({ tipo, titulo, texto, itens, exemplo, conta }: { tipo: Veredito["tipo"]; titulo: string; texto: string; itens: Avaliado[]; exemplo: boolean; conta: string }) {
   const estilo = {
-    escalar: { caixa: "bg-gradient-to-br from-amarelo/25 to-amarelo/5 ring-amarelo/60", icone: "bg-amarelo text-roxo-escuro", simbolo: "🚀" },
-    pausar: { caixa: "bg-white/[0.04] ring-violet-400/30", icone: "bg-violet-500/30 text-white", simbolo: "⏸" },
-    atencao: { caixa: "bg-white/[0.04] ring-violet-400/30", icone: "bg-violet-500/30 text-white", simbolo: "🎚️" },
+    escalar: { caixa: "bg-gradient-to-br from-amarelo/25 to-amarelo/5 ring-amarelo/70 shadow-lg shadow-amarelo/10", icone: "bg-amarelo/90 text-roxo-escuro", simbolo: "🚀" },
+    pausar: { caixa: "bg-gradient-to-br from-violet-500/20 to-white/[0.03] ring-violet-400/40", icone: "bg-violet-500/40 text-white", simbolo: "⏸" },
+    atencao: { caixa: "bg-gradient-to-br from-violet-500/20 to-white/[0.03] ring-violet-400/40", icone: "bg-violet-500/40 text-white", simbolo: "🎚️" },
   }[tipo as "escalar" | "pausar" | "atencao"];
   return (
-    <details className={`group min-w-0 rounded-2xl p-3 ring-1 ${estilo.caixa}`} open={itens.length > 0 && tipo !== "atencao"}>
+    <details className={`group min-w-0 rounded-2xl p-3 ring-1 ${estilo.caixa}`}>
       <summary className="flex cursor-pointer list-none items-center gap-3">
-        <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-lg ${estilo.icone}`}>{estilo.simbolo}</span>
+        <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-xl ${estilo.icone}`}>{estilo.simbolo}</span>
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 font-bold">
+          <div className="flex items-center gap-2 text-base font-bold">
             {titulo}
-            <span className="rounded-full bg-white/15 px-2 text-xs tabular-nums">{itens.length}</span>
+            <span className={`rounded-full px-2 text-xs tabular-nums ${itens.length ? "bg-white/20" : "bg-white/10 text-white/50"}`}>{itens.length}</span>
           </div>
-          <div className="truncate text-xs text-white/60">{itens.length ? itens.map((a) => a.nome).join(" · ") : vazio}</div>
+          <div className="text-xs leading-snug text-white/65">{texto}</div>
         </div>
-        <span className="text-white/40 transition group-open:rotate-90">›</span>
+        <span className="text-xl text-white/50 transition group-open:rotate-90">›</span>
       </summary>
-      {itens.length > 0 && (
+      {itens.length === 0 ? (
+        <p className="mt-3 rounded-xl bg-black/20 p-2.5 text-xs text-white/50">Nenhum anúncio aqui agora.</p>
+      ) : (
         <ul className="mt-3 space-y-2">
           {itens.map((a) => (
-            <li key={a.id} className="rounded-xl bg-black/20 p-2.5 text-xs">
+            <li key={a.id} className="rounded-xl bg-black/25 p-2.5 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <b className="truncate text-sm">{a.nome}</b>
-                <a
-                  href={exemplo ? linkGerenciador(conta) : linkGerenciador(a.conta, a.id)}
-                  target="_blank"
-                  rel="noopener"
-                  className="shrink-0 font-semibold text-amarelo"
-                >
+                <a href={exemplo ? linkGerenciador(conta) : linkGerenciador(a.conta, a.id)} target="_blank" rel="noopener" className="shrink-0 font-semibold text-amarelo">
                   Abrir ↗
                 </a>
               </div>
@@ -391,34 +607,52 @@ function Decisao({ tipo, titulo, vazio, itens, exemplo, conta }: { tipo: Veredit
 function CartaoObjetivo({ s, gastoTotal, ativo, href }: { s: ResumoSegmento; gastoTotal: number; ativo: boolean; href: string }) {
   const info = SEGMENTOS.find((x) => x.id === s.segmento)!;
   const fatia = gastoTotal ? s.gasto / gastoTotal : 0;
+  const principal = s.segmento === "vendas" ? reais(s.gasto) : compacto(s.resultados);
   return (
-    <Link href={href} className={`block rounded-2xl p-3 ring-1 transition ${ativo ? "bg-amarelo/10 ring-amarelo/70" : "bg-black/20 ring-white/10 hover:ring-white/30"}`}>
+    <Link
+      href={href}
+      className={`block w-40 shrink-0 snap-start rounded-2xl p-3 ring-1 transition lg:w-auto lg:p-4 ${ativo ? "bg-amarelo/10 ring-amarelo/70" : "bg-black/20 ring-white/10 hover:ring-white/30"}`}
+    >
       <div className="flex items-center gap-2 text-sm font-semibold text-white/80">
         <span>{ICONE_SEGMENTO[s.segmento]}</span> {info.rotulo}
       </div>
-      <div className="mt-2 text-xl font-extrabold tabular-nums">{compacto(s.resultados)}</div>
-      <div className="text-[11px] text-white/50">
-        {s.resultado} · {custoTexto(s.custoMedio, s.resultado)}
+      <div className="mt-2 text-xl font-extrabold tabular-nums lg:text-2xl">{principal}</div>
+      <div className="truncate text-[11px] text-white/50">
+        {s.segmento === "vendas" ? `${compacto(s.resultados)} ${s.resultado}` : s.resultado} · {custoTexto(s.custoMedio, s.resultado)}
       </div>
-      <div className="mt-2 flex items-center gap-2">
+      <div className="mt-3 flex items-center gap-2">
         <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
           <div className={`h-full rounded-full ${ativo ? "bg-amarelo" : "bg-violet-400"}`} style={{ width: `${Math.max(3, fatia * 100)}%` }} />
         </div>
-        <span className="text-[11px] tabular-nums text-white/60">{pct(fatia)}</span>
+        <span className="text-[11px] font-semibold tabular-nums text-white/70">{pct(fatia)}</span>
       </div>
       <div className="mt-0.5 text-[10px] text-white/40">{reais(s.gasto)} da verba</div>
     </Link>
   );
 }
 
-function CartaoCriativo({ a, posicao, custoMedio, exemplo }: { a: Avaliado; posicao: number; custoMedio: number | null; exemplo: boolean }) {
+function CartaoCriativo({
+  a,
+  posicao,
+  custoMedio,
+  exemplo,
+  delta,
+  comparacao,
+}: {
+  a: Avaliado;
+  posicao: number;
+  custoMedio: number | null;
+  exemplo: boolean;
+  delta: number | null;
+  comparacao: string;
+}) {
   const relativo = custoMedio && a.custoPorResultado ? a.custoPorResultado / custoMedio : null;
   const [valor, por] = custoTexto(a.custoPorResultado, a.resultado).split(" por ");
   const campeao = posicao === 1 && a.resultados > 0;
   return (
-    <article className={`flex w-[17.5rem] shrink-0 snap-start flex-col rounded-2xl bg-black/25 p-3 ring-1 ${campeao ? "ring-amarelo/70" : "ring-white/10"}`}>
+    <article className={`flex w-[19rem] shrink-0 snap-start flex-col rounded-2xl bg-black/25 p-3 ring-1 ${campeao ? "ring-amarelo/70" : "ring-white/10"}`}>
       <div className="flex gap-3">
-        <div className="relative h-36 w-24 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-violet-700 to-roxo-escuro ring-1 ring-white/10">
+        <div className="relative h-40 w-24 shrink-0 overflow-hidden rounded-xl bg-gradient-to-br from-violet-700 to-roxo-escuro ring-1 ring-white/10">
           {a.miniatura ? (
             // miniatura vem do CDN da Meta (URL assinada que expira); img simples evita configurar domínios no next/image
             // eslint-disable-next-line @next/next/no-img-element
@@ -435,29 +669,36 @@ function CartaoCriativo({ a, posicao, custoMedio, exemplo }: { a: Avaliado; posi
             {posicao}
           </span>
         </div>
-        <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 flex-1 flex-col">
           <h3 className="line-clamp-2 text-sm font-bold leading-tight">{a.nome}</h3>
-          <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ring-1 ${COR_VEREDITO[a.veredito.tipo]}`}>{a.veredito.titulo}</span>
-          <div className="mt-2 text-[10px] uppercase tracking-wide text-white/40">Retenção</div>
+          <span className={`mt-1 self-start rounded-full px-2 py-0.5 text-[10px] font-bold ring-1 ${COR_VEREDITO[a.veredito.tipo]}`}>{a.veredito.titulo}</span>
+          <div className="mt-2 flex items-baseline justify-between text-[10px] uppercase tracking-wide text-white/40">
+            Retenção
+            {a.video && <span className="text-xs font-bold normal-case text-amarelo">{pct(a.video.retencao[3])}</span>}
+          </div>
           <Curva v={a.video ? [1, a.video.gancho, ...a.video.retencao] : null} />
-          {a.video && <div className="text-[10px] text-white/50">gancho {pct(a.video.gancho)} · fim {pct(a.video.retencao[3])}</div>}
+          {a.video && <div className="text-[10px] text-white/50">gancho 3s {pct(a.video.gancho)}</div>}
+          <dl className="mt-auto grid grid-cols-2 gap-1 pt-2">
+            <div>
+              <dt className="text-[10px] text-white/45">Investido</dt>
+              <dd className="text-sm font-bold tabular-nums">{reais(a.gasto)}</dd>
+            </div>
+            <div>
+              <dt className="truncate text-[10px] text-white/45">{a.resultado}</dt>
+              <dd className="text-sm font-bold tabular-nums">
+                {compacto(a.resultados)}{" "}
+                <span className={`text-[11px] font-semibold ${relativo == null ? "text-white/60" : relativo <= 0.8 ? "text-emerald-400" : relativo >= 1.5 ? "text-red-400" : "text-white/60"}`}>
+                  {valor}
+                </span>
+              </dd>
+            </div>
+          </dl>
         </div>
       </div>
-      <dl className="mt-3 grid grid-cols-3 gap-1 text-center">
-        <div>
-          <dt className="text-[10px] text-white/45">Investido</dt>
-          <dd className="text-sm font-bold tabular-nums">{reais(a.gasto)}</dd>
-        </div>
-        <div>
-          <dt className="text-[10px] text-white/45">{a.resultado}</dt>
-          <dd className="text-sm font-bold tabular-nums">{compacto(a.resultados)}</dd>
-        </div>
-        <div>
-          <dt className="text-[10px] text-white/45">por {por ?? "resultado"}</dt>
-          <dd className={`text-sm font-bold tabular-nums ${relativo == null ? "" : relativo <= 0.8 ? "text-emerald-400" : relativo >= 1.5 ? "text-red-400" : ""}`}>{valor}</dd>
-        </div>
-      </dl>
-      <div className="mt-2 flex justify-between rounded-lg bg-white/5 px-2 py-1 text-[11px] text-white/60">
+      <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-white/5 px-2 py-1.5">
+        <Delta v={delta} comparacao={comparacao ? `no custo por ${por ?? "resultado"} ${comparacao}` : ""} menorMelhor />
+      </div>
+      <div className="mt-1.5 flex justify-between px-1 text-[11px] text-white/55">
         <span className={a.impressoes > 500 && a.ctrLink < 0.01 && a.segmento !== "reconhecimento" ? "text-red-300" : ""}>CTR {pct(a.ctrLink, 2)}</span>
         <span className={a.frequencia > 3 ? "text-red-300" : ""}>freq. {a.frequencia.toFixed(1)}</span>
         <span>quentes {a.leads.total ? `${a.leads.quentes}/${a.leads.total}` : "—"}</span>

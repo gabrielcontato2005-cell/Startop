@@ -102,6 +102,22 @@ async function lerConta(conta: Conta, periodo: Periodo) {
   return { linhas: linhas.map((l) => ({ ...l, conta: conta.id })), anuncios };
 }
 
+/** Período anterior (para o "vs período anterior"): só os números por anúncio, sem miniaturas. Falha vira lista vazia. */
+export async function lerAnterior(contas: Conta[], intervalo: { since: string; until: string } | null): Promise<LinhaInsight[]> {
+  if (!intervalo) return [];
+  const versao = process.env.META_API_VERSION ?? "v26.0";
+  const tr = encodeURIComponent(JSON.stringify(intervalo));
+  const listas = await Promise.all(
+    contas.map((c) => {
+      const token = tokenDaConta(c.id);
+      if (!token) return Promise.resolve([] as LinhaInsight[]);
+      const url = `https://graph.facebook.com/${versao}/act_${c.id}/insights?level=ad&time_range=${tr}&limit=200&fields=${CAMPOS_INSIGHTS}&access_token=${encodeURIComponent(token)}`;
+      return buscarTudo<LinhaInsight>(url).catch(() => [] as LinhaInsight[]);
+    }),
+  );
+  return listas.flat();
+}
+
 /** Lê as contas pedidas (uma ou todas). Conta que falhar não derruba as outras: vai para `falhas`. */
 export async function lerTrafego(
   contas: Conta[],
