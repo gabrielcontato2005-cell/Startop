@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { consultar } from "@/lib/db";
-import { PERIODOS, contaAnuncios, lerTrafego, linkGerenciador, marketingApiAtiva, type Periodo } from "@/lib/meta-ads";
+import { PERIODOS, contasAnuncios, lerTrafego, linkGerenciador, marketingApiAtiva, tokenDaConta, type Periodo } from "@/lib/meta-ads";
 import { hojeSP, somarDias } from "@/lib/regras/horario";
 import {
   SEGMENTOS,
@@ -69,17 +69,23 @@ export default async function Trafego({ searchParams }: PageProps<"/trafego">) {
   const periodo: Periodo = PERIODOS.some((p) => p.valor === sp.periodo) ? (sp.periodo as Periodo) : "hoje";
   const forcarExemplo = sp.exemplo === "1";
   const ligada = marketingApiAtiva();
+  const contas = contasAnuncios();
+  const contaSel = contas.find((c) => c.id === sp.conta)?.id ?? "todas";
+  const lidas = contaSel === "todas" ? contas.filter((c) => tokenDaConta(c.id)) : contas.filter((c) => c.id === contaSel);
   let exemplo = forcarExemplo || !ligada;
   let erro: string | null = null;
+  let falhas: { conta: { id: string; nome: string }; erro: string }[] = [];
 
-  let dados = exemplo ? exemploTrafego(periodo) : null;
-  if (!dados) {
-    try {
-      dados = await lerTrafego(periodo);
-    } catch (e) {
-      erro = e instanceof Error ? e.message : String(e);
+  let dados: Pick<Awaited<ReturnType<typeof lerTrafego>>, "linhas" | "info"> = exemplo ? exemploTrafego(periodo) : { linhas: [], info: new Map() };
+  if (!exemplo) {
+    const r = await lerTrafego(lidas, periodo);
+    falhas = r.falhas;
+    if (r.falhas.length === lidas.length) {
+      erro = r.falhas.map((f) => `${f.conta.nome}: ${f.erro}`).join(" · ") || "nenhuma conta com token";
       exemplo = true;
       dados = exemploTrafego(periodo);
+    } else {
+      dados = r;
     }
   }
 
@@ -119,7 +125,7 @@ export default async function Trafego({ searchParams }: PageProps<"/trafego">) {
     .sort((a, b) => ORDEM_DECISAO[a.veredito.tipo] - ORDEM_DECISAO[b.veredito.tipo] || b.gasto - a.gasto);
 
   const href = (mudar: Record<string, string>) => {
-    const q = new URLSearchParams({ periodo, seg: segAtivo, ...(forcarExemplo ? { exemplo: "1" } : {}), ...mudar });
+    const q = new URLSearchParams({ periodo, seg: segAtivo, conta: contaSel, ...(forcarExemplo ? { exemplo: "1" } : {}), ...mudar });
     return `/trafego?${q}`;
   };
 
@@ -134,7 +140,10 @@ export default async function Trafego({ searchParams }: PageProps<"/trafego">) {
             <h1 className="text-xl font-extrabold tracking-tight">
               Sala de <span className="text-red-500">tráfego</span>
             </h1>
-            <p className="text-xs text-zinc-500">Conta {contaAnuncios()} · cada anúncio, cada vídeo, cada lead</p>
+            <p className="text-xs text-zinc-500">
+              {contaSel === "todas" ? `${contas.length} contas de anúncios` : `Conta ${contas.find((c) => c.id === contaSel)?.nome}`} · cada anúncio, cada
+              vídeo, cada lead
+            </p>
           </div>
           <AoVivo atualizadoEm={new Date().toISOString()} />
         </header>
@@ -155,6 +164,28 @@ export default async function Trafego({ searchParams }: PageProps<"/trafego">) {
                 permissão ads_read) e faça um novo deploy.
               </>
             )}
+          </div>
+        )}
+
+        {contas.length > 1 && (
+          <nav className="mb-2 flex gap-1 overflow-x-auto text-xs">
+            {[{ id: "todas", nome: "Todas as contas" }, ...contas].map((c) => (
+              <Link
+                key={c.id}
+                href={href({ conta: c.id })}
+                className={`whitespace-nowrap rounded-full px-3 py-1.5 font-semibold ring-1 ${
+                  c.id === contaSel ? "bg-white text-black ring-white" : "text-zinc-400 ring-white/15"
+                }`}
+              >
+                {c.nome}
+              </Link>
+            ))}
+          </nav>
+        )}
+
+        {!exemplo && falhas.length > 0 && (
+          <div className="mb-4 rounded-2xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200">
+            Não consegui ler: {falhas.map((f) => `${f.conta.nome} (${f.erro})`).join(" · ")}. As outras contas aparecem normalmente.
           </div>
         )}
 
@@ -202,7 +233,7 @@ export default async function Trafego({ searchParams }: PageProps<"/trafego">) {
                     <div className="text-xs text-zinc-400">{a.veredito.porque}</div>
                   </div>
                   <a
-                    href={linkGerenciador(exemplo ? undefined : a.id)}
+                    href={exemplo ? linkGerenciador(contas[0]?.id ?? "") : linkGerenciador(a.conta, a.id)}
                     target="_blank"
                     rel="noopener"
                     className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-bold ${COR_BOTAO[a.veredito.tipo]}`}
@@ -449,7 +480,7 @@ function CartaoAnuncio({ a, posicao, custoMedio, exemplo }: { a: Anuncio & { ver
         <b>{a.veredito.titulo}:</b> {a.veredito.porque}
       </p>
       {!exemplo && (
-        <a href={linkGerenciador(a.id)} target="_blank" rel="noopener" className="mt-2 inline-block text-xs font-semibold text-red-400">
+        <a href={linkGerenciador(a.conta, a.id)} target="_blank" rel="noopener" className="mt-2 inline-block text-xs font-semibold text-red-400">
           Abrir no Gerenciador ↗
         </a>
       )}
