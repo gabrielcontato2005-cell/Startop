@@ -151,7 +151,11 @@ Para ligar, cadastre na Vercel:
 | Variável | O que é |
 | --- | --- |
 | `META_ADS_TOKEN` | Token com permissão `ads_read` (Gerenciador de Negócios → Usuários do sistema → Gerar token, marcando `ads_read`) |
-| `META_AD_ACCOUNT_ID` | Opcional. Conta de anúncios sem o `act_` (padrão `1611941112798004`) |
+| `META_ADS_CONTAS` | Opcional. Contas a mostrar, com nome: `StarTop 01=968637145589874,StarTop 2=1982960025220784,Ápice=1611941112798004` (esse é o padrão) |
+| `META_ADS_TOKEN_<id da conta>` | Opcional. Token próprio para uma conta de outro portfólio (ex.: `META_ADS_TOKEN_1611941112798004` para a Ápice) |
+
+O painel tem um seletor de contas (todas juntas ou uma por vez). Conta sem acesso aparece num aviso e não derruba
+as outras.
 
 Sem o token, o painel abre com números de exemplo (também dá para forçar com `/trafego?exemplo=1`). Para cada lead
 cair no anúncio certo, use nos **Parâmetros de URL** do anúncio:

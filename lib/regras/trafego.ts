@@ -5,6 +5,8 @@ export type Acao = { action_type: string; value: string };
 
 /** Uma linha do relatório de insights da Marketing API no nível de anúncio (só os campos que o painel usa). */
 export type LinhaInsight = {
+  /** id da conta de anúncios (o painel preenche; não vem da Meta) */
+  conta?: string;
   ad_id: string;
   ad_name: string;
   adset_name?: string;
@@ -148,6 +150,7 @@ export type LeadsDoAnuncio = { total: number; quentes: number };
 
 export type Anuncio = {
   id: string;
+  conta: string;
   nome: string;
   conjunto: string;
   campanhaId: string;
@@ -177,6 +180,7 @@ export function montarAnuncio(l: LinhaInsight, info: InfoAnuncio | undefined, le
   const ld = leads ?? { total: 0, quentes: 0 };
   return {
     id: l.ad_id,
+    conta: l.conta ?? "",
     nome: l.ad_name,
     conjunto: l.adset_name ?? "",
     campanhaId: l.campaign_id,

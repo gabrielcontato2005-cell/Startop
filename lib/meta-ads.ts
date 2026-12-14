@@ -1,18 +1,35 @@
 import "server-only";
 import type { InfoAnuncio, LinhaInsight } from "./regras/trafego";
 
-// Leitura da conta de anúncios pela Marketing API (só leitura: o painel nunca cria, pausa nem muda verba).
+// Leitura das contas de anúncios pela Marketing API (só leitura: o painel nunca cria, pausa nem muda verba).
 // Liga quando META_ADS_TOKEN está na Vercel: token de usuário do sistema com a permissão ads_read.
-// META_AD_ACCOUNT_ID é opcional (padrão: a conta da Ápice).
+// Contas em META_ADS_CONTAS, separadas por vírgula, com nome opcional: "StarTop=968637145589874,Ápice=1611941112798004".
+// Conta de outro portfólio pode ter token próprio em META_ADS_TOKEN_<id da conta>.
 
-export const CONTA_PADRAO = "1611941112798004";
+export type Conta = { id: string; nome: string };
 
-export function contaAnuncios() {
-  return (process.env.META_AD_ACCOUNT_ID ?? CONTA_PADRAO).replace(/^act_/, "");
+const CONTAS_PADRAO = "StarTop 01=968637145589874,StarTop 2=1982960025220784,Ápice=1611941112798004";
+
+export function contasAnuncios(): Conta[] {
+  const lista = process.env.META_ADS_CONTAS ?? process.env.META_AD_ACCOUNT_ID ?? CONTAS_PADRAO;
+  return lista
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .map((item) => {
+      const [nome, id] = item.includes("=") ? item.split("=") : [null, item];
+      const limpo = id.trim().replace(/^act_/, "");
+      return { id: limpo, nome: nome?.trim() || limpo };
+    })
+    .filter((c) => /^\d+$/.test(c.id));
+}
+
+export function tokenDaConta(id: string) {
+  return process.env[`META_ADS_TOKEN_${id}`] ?? process.env.META_ADS_TOKEN;
 }
 
 export function marketingApiAtiva() {
-  return Boolean(process.env.META_ADS_TOKEN);
+  return contasAnuncios().some((c) => Boolean(tokenDaConta(c.id)));
 }
 
 export const PERIODOS = [
@@ -66,37 +83,51 @@ async function buscarTudo<T>(url: string, maxPaginas = 5): Promise<T[]> {
   return saida;
 }
 
-export async function lerTrafego(periodo: Periodo): Promise<{ linhas: LinhaInsight[]; info: Map<string, InfoAnuncio> }> {
-  const token = process.env.META_ADS_TOKEN;
-  if (!token) throw new Error("META_ADS_TOKEN não configurado");
+async function lerConta(conta: Conta, periodo: Periodo) {
+  const token = tokenDaConta(conta.id);
+  if (!token) throw new Error("sem token");
   const versao = process.env.META_API_VERSION ?? "v26.0";
-  const base = `https://graph.facebook.com/${versao}/act_${contaAnuncios()}`;
+  const base = `https://graph.facebook.com/${versao}/act_${conta.id}`;
   const preset = PERIODOS.find((p) => p.valor === periodo)?.preset ?? "today";
   const t = `access_token=${encodeURIComponent(token)}`;
-
-  const urlInsights =
-    `${base}/insights?level=ad&date_preset=${preset}&limit=200&fields=${CAMPOS_INSIGHTS}&${t}`;
+  const urlInsights = `${base}/insights?level=ad&date_preset=${preset}&limit=200&fields=${CAMPOS_INSIGHTS}&${t}`;
   const urlAnuncios = `${base}/ads?limit=200&fields=${encodeURIComponent("id,effective_status,creative{thumbnail_url,image_url,video_id,object_type}")}&${t}`;
-
   const [linhas, anuncios] = await Promise.all([
     buscarTudo<LinhaInsight>(urlInsights),
     buscarTudo<{ id: string; effective_status?: string; creative?: { thumbnail_url?: string; image_url?: string; video_id?: string; object_type?: string } }>(
       urlAnuncios,
     ).catch(() => []),
   ]);
-  const info = new Map<string, InfoAnuncio>();
-  for (const a of anuncios) {
-    info.set(a.id, {
-      status: a.effective_status ?? "ACTIVE",
-      miniatura: a.creative?.thumbnail_url ?? a.creative?.image_url ?? null,
-      video: Boolean(a.creative?.video_id) || a.creative?.object_type === "VIDEO",
-    });
-  }
-  return { linhas, info };
+  return { linhas: linhas.map((l) => ({ ...l, conta: conta.id })), anuncios };
 }
 
-export function linkGerenciador(adId?: string) {
-  const conta = contaAnuncios();
+/** Lê as contas pedidas (uma ou todas). Conta que falhar não derruba as outras: vai para `falhas`. */
+export async function lerTrafego(
+  contas: Conta[],
+  periodo: Periodo,
+): Promise<{ linhas: LinhaInsight[]; info: Map<string, InfoAnuncio>; falhas: { conta: Conta; erro: string }[] }> {
+  const resultados = await Promise.allSettled(contas.map((c) => lerConta(c, periodo)));
+  const linhas: LinhaInsight[] = [];
+  const info = new Map<string, InfoAnuncio>();
+  const falhas: { conta: Conta; erro: string }[] = [];
+  resultados.forEach((r, i) => {
+    if (r.status === "rejected") {
+      falhas.push({ conta: contas[i], erro: r.reason instanceof Error ? r.reason.message : String(r.reason) });
+      return;
+    }
+    linhas.push(...r.value.linhas);
+    for (const a of r.value.anuncios) {
+      info.set(a.id, {
+        status: a.effective_status ?? "ACTIVE",
+        miniatura: a.creative?.thumbnail_url ?? a.creative?.image_url ?? null,
+        video: Boolean(a.creative?.video_id) || a.creative?.object_type === "VIDEO",
+      });
+    }
+  });
+  return { linhas, info, falhas };
+}
+
+export function linkGerenciador(conta: string, adId?: string) {
   return adId
     ? `https://adsmanager.facebook.com/adsmanager/manage/ads?act=${conta}&selected_ad_ids=${adId}`
     : `https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=${conta}`;
