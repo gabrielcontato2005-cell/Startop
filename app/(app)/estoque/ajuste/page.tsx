@@ -33,7 +33,7 @@ export default async function Ajuste() {
           </div>
           <Campo rotulo="Quantidade de caixas" name="quantidade" inputMode="numeric" required />
           <AreaTexto rotulo="Motivo" name="motivo" required placeholder="Ex.: caixa derreteu no freezer" />
-          <p className="text-xs text-slate-500">Perda sempre tira do estoque. Para conferir tudo de uma vez, use a Contagem.</p>
+          <p className="text-xs text-white/50">Perda sempre tira do estoque. Para conferir tudo de uma vez, use a Contagem.</p>
           <BotaoEnviar grande className="w-full">Registrar</BotaoEnviar>
         </Formulario>
       </Cartao>

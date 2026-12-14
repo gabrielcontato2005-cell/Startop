@@ -40,25 +40,25 @@ export default async function Separacao({ searchParams }: PageProps<"/separacao"
   return (
     <Pagina titulo="Separação do dia" voltar="/mais">
       <div className="mb-4 flex items-center justify-between">
-        <Link href={`/separacao?data=${somarDias(data, -1)}`} className="rounded-xl bg-white px-4 py-2 ring-1 ring-slate-200">‹</Link>
+        <Link href={`/separacao?data=${somarDias(data, -1)}`} className="rounded-xl bg-white/[0.06] px-4 py-2 ring-1 ring-white/10">‹</Link>
         <span className="font-semibold">{formatarData(data)}</span>
-        <Link href={`/separacao?data=${somarDias(data, 1)}`} className="rounded-xl bg-white px-4 py-2 ring-1 ring-slate-200">›</Link>
+        <Link href={`/separacao?data=${somarDias(data, 1)}`} className="rounded-xl bg-white/[0.06] px-4 py-2 ring-1 ring-white/10">›</Link>
       </div>
       {soma.length === 0 ? (
         <Vazio>Nada para separar neste dia.</Vazio>
       ) : (
         <>
-          <p className="mb-3 text-sm text-slate-600">
+          <p className="mb-3 text-sm text-white/60">
             <b>{total} caixas</b> em {pedidos.length} pedido{pedidos.length === 1 ? "" : "s"} confirmado{pedidos.length === 1 ? "" : "s"}.
           </p>
           {[...porLinha].map(([linha, lista]) => (
             <Secao key={linha} titulo={linha}>
-              <Cartao className="divide-y divide-slate-100 p-0">
+              <Cartao className="divide-y divide-white/5 p-0">
                 {lista.map((x) => (
                   <div key={x.produto} className="flex items-center justify-between px-4 py-2.5">
                     <span className="text-lg">{x.produto}</span>
                     <span className="flex items-center gap-3">
-                      {x.disponivel_fisico < x.caixas && <span className="text-xs font-semibold text-red-700">só tem {x.disponivel_fisico}</span>}
+                      {x.disponivel_fisico < x.caixas && <span className="text-xs font-semibold text-red-400">só tem {x.disponivel_fisico}</span>}
                       <span className="min-w-12 rounded-lg bg-roxo px-3 py-1 text-center text-xl font-bold text-white tabular-nums">{x.caixas}</span>
                     </span>
                   </div>
@@ -72,7 +72,7 @@ export default async function Separacao({ searchParams }: PageProps<"/separacao"
                 <Cartao key={p.id}>
                   <Link href={`/pedidos/${p.id}`} className="block">
                     <div className="font-semibold">nº {p.numero} · {p.nome_loja}</div>
-                    <div className="text-sm text-slate-500">{p.tipo === "entrega" ? "Entrega" : "Retirada"}{p.hora ? ` às ${p.hora}` : ""}</div>
+                    <div className="text-sm text-white/50">{p.tipo === "entrega" ? "Entrega" : "Retirada"}{p.hora ? ` às ${p.hora}` : ""}</div>
                     <div className="mt-1 text-sm">{p.itens}</div>
                   </Link>
                   {u.perfil !== "entregador" && (

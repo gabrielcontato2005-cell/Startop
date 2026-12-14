@@ -1,6 +1,6 @@
 import Link from "next/link";
 import AoVivo from "@/components/ao-vivo";
-import { Alerta, Bloco, CascaEscura, Delta, FaixaKpi, Kpi, STATUS_ESCURO, TopoCelular } from "@/components/painel";
+import { Alerta, Bloco, Delta, FaixaKpi, Kpi, STATUS_ESCURO, TopoCelular } from "@/components/painel";
 import { NOME_CLIENTE_SQL, STATUS } from "@/lib/dados";
 import { consultar, consultarUm } from "@/lib/db";
 import { formatarReais } from "@/lib/regras/dinheiro";
@@ -90,13 +90,13 @@ export default async function Inicio() {
   if (u.perfil !== "dono") {
     const pedidos = await pedidosDoDia(hoje);
     return (
-      <CascaEscura perfil={u.perfil} ativo="/">
+      <div className="px-4 pb-28 pt-4 lg:px-8 lg:pb-10 lg:pt-6">
         <TopoCelular />
         {cabecalho}
         <Bloco titulo="Entregas e retiradas de hoje" direita={separacao}>
           <ListaDoDia pedidos={pedidos} />
         </Bloco>
-      </CascaEscura>
+      </div>
     );
   }
 
@@ -166,7 +166,7 @@ export default async function Inicio() {
   );
 
   return (
-    <CascaEscura perfil={u.perfil} ativo="/" rodapeLateral={cartaoTrafego}>
+    <div className="px-4 pb-28 pt-4 lg:px-8 lg:pb-10 lg:pt-6">
       <TopoCelular
         direita={
           <Link href="/trafego" className="rounded-full bg-white/5 px-3 py-1.5 text-xs font-semibold text-white/70 ring-1 ring-white/10">
@@ -283,7 +283,7 @@ export default async function Inicio() {
         <ListaDoDia pedidos={pedidos} />
       </Bloco>
 
-      <div className="lg:hidden">{cartaoTrafego}</div>
-    </CascaEscura>
+      {cartaoTrafego}
+    </div>
   );
 }

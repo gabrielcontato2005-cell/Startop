@@ -54,19 +54,19 @@ export default async function Pedidos({ searchParams }: PageProps<"/pedidos">) {
     >
       {filtro !== "a_receber" && (
         <div className="mb-3 flex items-center gap-2">
-          <Link href={qs(somarDias(data, -1))} className="rounded-xl bg-white px-4 py-2.5 text-lg ring-1 ring-slate-200" aria-label="Dia anterior">‹</Link>
+          <Link href={qs(somarDias(data, -1))} className="rounded-xl bg-white/[0.06] px-4 py-2.5 text-lg ring-1 ring-white/10" aria-label="Dia anterior">‹</Link>
           <form className="flex-1">
             <input type="hidden" name="filtro" value={filtro} />
-            <input type="date" name="data" defaultValue={data} className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-center font-semibold" />
+            <input type="date" name="data" defaultValue={data} className="min-h-11 w-full rounded-xl border border-white/15 bg-white/[0.06] px-3 text-center font-semibold" />
           </form>
-          <Link href={qs(somarDias(data, 1))} className="rounded-xl bg-white px-4 py-2.5 text-lg ring-1 ring-slate-200" aria-label="Próximo dia">›</Link>
+          <Link href={qs(somarDias(data, 1))} className="rounded-xl bg-white/[0.06] px-4 py-2.5 text-lg ring-1 ring-white/10" aria-label="Próximo dia">›</Link>
         </div>
       )}
       {data !== hoje && filtro !== "a_receber" && (
-        <Link href={qs(hoje)} className="mb-3 block text-center text-sm font-medium text-roxo">Voltar para hoje</Link>
+        <Link href={qs(hoje)} className="mb-3 block text-center text-sm font-medium text-violet-300">Voltar para hoje</Link>
       )}
       <Abas ativo={filtro} itens={FILTROS.map((f) => ({ ...f, href: qs(data, f.valor) }))} />
-      <p className="mb-3 text-sm text-slate-600">
+      <p className="mb-3 text-sm text-white/60">
         {pedidos.length} pedido{pedidos.length === 1 ? "" : "s"} · {filtro === "a_receber" ? "a receber " : ""}
         <b>{formatarReais(total)}</b>
       </p>
@@ -83,7 +83,7 @@ export default async function Pedidos({ searchParams }: PageProps<"/pedidos">) {
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="truncate font-semibold">{p.nome_loja}</div>
-                      <div className="text-sm text-slate-500">
+                      <div className="text-sm text-white/50">
                         nº {p.numero} · {p.tipo === "entrega" ? "Entrega" : "Retirada"}
                         {filtro === "a_receber" ? ` · ${formatarData(p.data_agendada)}` : p.hora_agendada ? ` · ${p.hora_agendada}` : ""}
                         {p.bairro ? ` · ${p.bairro}` : ""}
@@ -91,7 +91,7 @@ export default async function Pedidos({ searchParams }: PageProps<"/pedidos">) {
                     </div>
                     <div className="shrink-0 text-right">
                       <div className="font-bold tabular-nums">{formatarReais(p.total_centavos)}</div>
-                      <div className="text-sm text-slate-500">{p.total_caixas} cx</div>
+                      <div className="text-sm text-white/50">{p.total_caixas} cx</div>
                     </div>
                   </div>
                   <div className="mt-1 flex gap-1">
@@ -100,7 +100,7 @@ export default async function Pedidos({ searchParams }: PageProps<"/pedidos">) {
                   </div>
                 </Link>
                 {pode && filtro !== "a_receber" && (
-                  <div className="border-t border-slate-100 px-4 py-2">
+                  <div className="border-t border-white/5 px-4 py-2">
                     <BotaoAvancar id={p.id} status={prox!} rotulo={`${ROTULO_AVANCAR[prox!]} →`} />
                   </div>
                 )}

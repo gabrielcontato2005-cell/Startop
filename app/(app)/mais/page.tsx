@@ -54,15 +54,15 @@ export default async function Mais() {
     <Pagina titulo="Mais">
       {grupos.map((g) => (
         <section key={g.titulo} className="mb-5">
-          <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">{g.titulo}</h2>
-          <Cartao className="divide-y divide-slate-100 p-0">
+          <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-white/50">{g.titulo}</h2>
+          <Cartao className="divide-y divide-white/5 p-0">
             {g.itens.map((i) => (
-              <Link key={i.href} href={i.href} className="flex items-center justify-between px-4 py-3 active:bg-slate-50">
+              <Link key={i.href} href={i.href} className="flex items-center justify-between px-4 py-3 active:bg-white/[0.03]">
                 <span>
                   <span className="block font-medium">{i.nome}</span>
-                  <span className="block text-sm text-slate-500">{i.desc}</span>
+                  <span className="block text-sm text-white/50">{i.desc}</span>
                 </span>
-                <span className="text-xl text-slate-400">›</span>
+                <span className="text-xl text-white/40">›</span>
               </Link>
             ))}
           </Cartao>
@@ -71,10 +71,10 @@ export default async function Mais() {
       <Cartao className="flex items-center justify-between">
         <span>
           <span className="block font-medium">{u.nome}</span>
-          <span className="block text-sm capitalize text-slate-500">{u.perfil}</span>
+          <span className="block text-sm capitalize text-white/50">{u.perfil}</span>
         </span>
         <form action={sair}>
-          <button className="rounded-xl px-3 py-2 font-medium text-red-700 active:bg-red-50">Sair</button>
+          <button className="rounded-xl px-3 py-2 font-medium text-red-400 active:bg-red-500/10">Sair</button>
         </form>
       </Cartao>
     </Pagina>

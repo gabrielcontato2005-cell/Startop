@@ -17,7 +17,7 @@ function FormRegra({ regra, linhas }: { regra?: Regra; linhas: Linha[] }) {
       {regra && <input type="hidden" name="id" value={regra.id} />}
       <Campo rotulo="Nome" name="nome" defaultValue={regra?.nome} required />
       <fieldset>
-        <legend className="mb-1 text-sm font-medium text-slate-700">Vale para as linhas</legend>
+        <legend className="mb-1 text-sm font-medium text-white/75">Vale para as linhas</legend>
         <div className="grid grid-cols-2 gap-2 text-sm">
           {linhas.map((l) => (
             <label key={l.id} className="flex items-center gap-2">
@@ -62,7 +62,7 @@ export default async function Descontos() {
   const [regras, linhas] = await Promise.all([lerRegras(), lerLinhas()]);
   return (
     <Pagina titulo="Descontos" voltar="/produtos">
-      <p className="mb-4 text-sm text-slate-600">
+      <p className="mb-4 text-sm text-white/60">
         O desconto entra sozinho no pedido quando a soma das caixas das linhas marcadas chega na quantidade mínima.
       </p>
       {regras.map((r) => (

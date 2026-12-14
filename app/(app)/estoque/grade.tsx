@@ -65,14 +65,14 @@ export default function Grade({ produtos, modo }: { produtos: ProdutoGrade[]; mo
           <Campo rotulo="Observação" value={obs} onChange={(e) => setObs(e.target.value)} className="col-span-2" />
         </Cartao>
       ) : (
-        <p className="mb-4 text-sm text-slate-600">
+        <p className="mb-4 text-sm text-white/60">
           Digite quantas caixas tem disponíveis para venda, sem contar as que já estão em pedidos. Deixe em branco o que não contou. O sistema ajusta a diferença e guarda no histórico.
         </p>
       )}
 
       {grupos.map(([titulo, lista]) => (
         <Secao key={titulo} titulo={titulo}>
-          <Cartao className="divide-y divide-slate-100 p-0">
+          <Cartao className="divide-y divide-white/5 p-0">
             {lista.map((p) => {
               const valor = qtd[p.id] ?? "";
               const dif = valor.trim() !== "" ? Number(valor) - p.disponivel : 0;
@@ -80,10 +80,10 @@ export default function Grade({ produtos, modo }: { produtos: ProdutoGrade[]; mo
                 <div key={p.id} className="flex items-center gap-3 px-4 py-2">
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-medium">{p.sabor}</div>
-                    <div className="text-xs text-slate-500">
+                    <div className="text-xs text-white/50">
                       tem {p.disponivel}
                       {modo === "contagem" && valor.trim() !== "" && dif !== 0 && (
-                        <span className={dif > 0 ? "text-green-700" : "text-red-700"}> · {dif > 0 ? "+" : ""}{dif}</span>
+                        <span className={dif > 0 ? "text-emerald-400" : "text-red-400"}> · {dif > 0 ? "+" : ""}{dif}</span>
                       )}
                     </div>
                   </div>
@@ -94,7 +94,7 @@ export default function Grade({ produtos, modo }: { produtos: ProdutoGrade[]; mo
                       placeholder={formatarReais(p.custo_centavos).replace("R$ ", "")}
                       value={custo[p.id] ?? ""}
                       onChange={(e) => setCusto({ ...custo, [p.id]: e.target.value })}
-                      className="h-11 w-20 rounded-xl border border-slate-200 px-2 text-right text-sm"
+                      className="h-11 w-20 rounded-xl border border-white/10 px-2 text-right text-sm"
                     />
                   )}
                   <input
@@ -104,7 +104,7 @@ export default function Grade({ produtos, modo }: { produtos: ProdutoGrade[]; mo
                     placeholder="0"
                     value={valor}
                     onChange={(e) => setQtd({ ...qtd, [p.id]: e.target.value.replace(/\D/g, "") })}
-                    className="h-11 w-16 rounded-xl border border-slate-300 px-2 text-center text-lg font-semibold"
+                    className="h-11 w-16 rounded-xl border border-white/15 px-2 text-center text-lg font-semibold"
                   />
                 </div>
               );
@@ -112,9 +112,9 @@ export default function Grade({ produtos, modo }: { produtos: ProdutoGrade[]; mo
           </Cartao>
         </Secao>
       ))}
-      {modo === "lote" && <p className="mb-24 text-xs text-slate-500">O campo menor é o custo por caixa deste lote. Em branco, mantém o custo atual.</p>}
+      {modo === "lote" && <p className="mb-24 text-xs text-white/50">O campo menor é o custo por caixa deste lote. Em branco, mantém o custo atual.</p>}
 
-      <div className="fixed inset-x-0 bottom-16 z-20 border-t border-slate-200 bg-white/95 px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] backdrop-blur">
+      <div className="fixed inset-x-0 bottom-16 z-20 border-t border-white/10 bg-[#140619]/95 lg:bottom-0 lg:left-60 px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] backdrop-blur">
         <div className="mx-auto max-w-2xl space-y-2">
           {estado?.erro && <Aviso tipo="erro">{estado.erro}</Aviso>}
           <Botao grande className="w-full" onClick={enviar} disabled={enviando || preenchidos.length === 0}>

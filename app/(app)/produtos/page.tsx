@@ -28,20 +28,20 @@ export default async function Produtos() {
         const ref = lista[0];
         return (
           <Secao key={chave} titulo={grupoDoProduto(ref)}>
-            <Cartao className="divide-y divide-slate-100 p-0">
+            <Cartao className="divide-y divide-white/5 p-0">
               {lista.map((p) => (
-                <Link key={p.id} href={`/produtos/${p.id}`} className="flex items-center justify-between gap-2 px-4 py-2.5 active:bg-slate-50">
-                  <span className={`min-w-0 ${p.ativo ? "" : "text-slate-400 line-through"}`}>{p.sabor}</span>
+                <Link key={p.id} href={`/produtos/${p.id}`} className="flex items-center justify-between gap-2 px-4 py-2.5 active:bg-white/[0.03]">
+                  <span className={`min-w-0 ${p.ativo ? "" : "text-white/40 line-through"}`}>{p.sabor}</span>
                   <span className="shrink-0 text-right text-sm tabular-nums">
                     <span className="block font-semibold">
                       {formatarReais(p.preco_centavos)}
                       {p.preco_consumidor_centavos != null && (
-                        <span className="font-normal text-slate-500"> · consumidor {formatarReais(p.preco_consumidor_centavos)}</span>
+                        <span className="font-normal text-white/50"> · consumidor {formatarReais(p.preco_consumidor_centavos)}</span>
                       )}
                     </span>
-                    <span className="block text-xs text-slate-500">
+                    <span className="block text-xs text-white/50">
                       custo {formatarReais(p.custo_unitario_centavos)} ·{" "}
-                      <span className={p.margem_centavos > 0 ? "text-green-700" : "text-red-700"}>
+                      <span className={p.margem_centavos > 0 ? "text-emerald-400" : "text-red-400"}>
                         +{formatarReais(p.margem_centavos)} ({String(p.margem_pct ?? 0).replace(".", ",")}%)
                       </span>
                     </span>
@@ -49,7 +49,7 @@ export default async function Produtos() {
                 </Link>
               ))}
               {ref.tamanho_litros != null && <details className="px-4 py-3">
-                <summary className="cursor-pointer text-sm font-medium text-roxo">Mudar preço de todos os {ref.linha.toLowerCase()} {tamanho} L</summary>
+                <summary className="cursor-pointer text-sm font-medium text-violet-300">Mudar preço de todos os {ref.linha.toLowerCase()} {tamanho} L</summary>
                 <Formulario acao={precoDaLinha} className="mt-3 space-y-3">
                   <input type="hidden" name="linha_id" value={linhaId} />
                   <input type="hidden" name="tamanho" value={tamanho} />
@@ -85,8 +85,8 @@ export default async function Produtos() {
           </Formulario>
         </Cartao>
       </Secao>
-      <p className="text-center text-xs text-slate-500">
-        <Etiqueta cor="bg-slate-100 text-slate-600">Custo</Etiqueta> = custo da fábrica (média dos lotes) + embalagem e outros.
+      <p className="text-center text-xs text-white/50">
+        <Etiqueta cor="bg-white/10 text-white/60">Custo</Etiqueta> = custo da fábrica (média dos lotes) + embalagem e outros.
       </p>
     </Pagina>
   );

@@ -88,7 +88,7 @@ export default function FormCliente({
         />
         <Campo rotulo="Rua" name="logradouro" value={endereco.logradouro} onChange={(e) => setEndereco({ ...endereco, logradouro: e.target.value })} className="col-span-2" />
       </div>
-      {avisoCep && <p className="text-sm text-amber-700">{avisoCep}</p>}
+      {avisoCep && <p className="text-sm text-amarelo">{avisoCep}</p>}
       <div className="grid grid-cols-3 gap-3">
         <Campo rotulo="Número" name="numero" defaultValue={cliente.numero ?? ""} />
         <Campo rotulo="Complemento" name="complemento" defaultValue={cliente.complemento ?? ""} className="col-span-2" />

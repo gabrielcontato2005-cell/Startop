@@ -44,17 +44,17 @@ export function Cancelar({ id, entregue }: { id: string; entregue: boolean }) {
   const [estado, acao] = useActionState(mudarStatus, null);
   if (!aberto) {
     return (
-      <button type="button" onClick={() => setAberto(true)} className="w-full py-2 text-sm font-medium text-red-700">
+      <button type="button" onClick={() => setAberto(true)} className="w-full py-2 text-sm font-medium text-red-400">
         {entregue ? "Registrar devolução / cancelar" : "Cancelar pedido"}
       </button>
     );
   }
   return (
-    <form action={acao} className="space-y-2 rounded-2xl bg-red-50 p-4">
+    <form action={acao} className="space-y-2 rounded-2xl bg-red-500/10 p-4">
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="status" value="cancelado" />
       {estado?.erro && <Aviso tipo="erro">{estado.erro}</Aviso>}
-      <p className="text-sm text-red-900">
+      <p className="text-sm text-red-200">
         {entregue ? "As caixas voltam para o estoque." : "As caixas reservadas voltam para o estoque."}
       </p>
       <input name="motivo" required placeholder="Motivo" className={classeCampo} />

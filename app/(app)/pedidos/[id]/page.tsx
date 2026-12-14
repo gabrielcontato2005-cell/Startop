@@ -113,27 +113,27 @@ export default async function DetalhePedido({ params }: PageProps<"/pedidos/[id]
       <div className="mb-3 flex flex-wrap gap-2">
         <Etiqueta cor={STATUS[p.status].cor}>{STATUS[p.status].nome}</Etiqueta>
         {p.status !== "cancelado" && <Etiqueta cor={PAGAMENTO[p.status_pagamento].cor}>{PAGAMENTO[p.status_pagamento].nome}</Etiqueta>}
-        {p.avulsa && <Etiqueta cor="bg-amarelo/30 text-roxo-escuro">Venda avulsa · consumidor</Etiqueta>}
-        {p.a_preco_de_custo && <Etiqueta cor="bg-roxo/15 text-roxo">Loja própria · preço de custo</Etiqueta>}
-        {p.liberado_por && <Etiqueta cor="bg-amber-100 text-amber-800">Abaixo do mínimo, liberado por {p.liberado_por}</Etiqueta>}
+        {p.avulsa && <Etiqueta cor="bg-amarelo/30 text-white">Venda avulsa · consumidor</Etiqueta>}
+        {p.a_preco_de_custo && <Etiqueta cor="bg-violet-500/20 text-violet-300">Loja própria · preço de custo</Etiqueta>}
+        {p.liberado_por && <Etiqueta cor="bg-amarelo/15 text-amarelo">Abaixo do mínimo, liberado por {p.liberado_por}</Etiqueta>}
       </div>
 
       <Cartao className="mb-4">
         {p.avulsa ? (
-          <div className="text-lg font-bold text-roxo-escuro">{p.comprador_nome ?? "Venda avulsa"}</div>
+          <div className="text-lg font-bold text-white">{p.comprador_nome ?? "Venda avulsa"}</div>
         ) : (
-          <Link href={`/clientes/${p.cliente_id}`} className="text-lg font-bold text-roxo-escuro underline-offset-2 hover:underline">
+          <Link href={`/clientes/${p.cliente_id}`} className="text-lg font-bold text-white underline-offset-2 hover:underline">
             {p.nome_loja}
           </Link>
         )}
-        <div className="text-sm text-slate-600">
+        <div className="text-sm text-white/60">
           {p.tipo === "entrega" ? "Entrega" : "Retirada na fábrica"} · {formatarData(p.data_agendada)}
           {p.hora_agendada && ` às ${p.hora_agendada}`}
         </div>
-        {p.tipo === "entrega" && p.endereco && <div className="text-sm text-slate-500">{p.endereco}</div>}
-        {p.whatsapp && <div className="text-sm text-slate-500">{formatarWhatsapp(p.whatsapp)}</div>}
+        {p.tipo === "entrega" && p.endereco && <div className="text-sm text-white/50">{p.endereco}</div>}
+        {p.whatsapp && <div className="text-sm text-white/50">{formatarWhatsapp(p.whatsapp)}</div>}
         {p.observacoes && <div className="mt-2 whitespace-pre-line rounded-lg bg-amarelo/15 p-2 text-sm">{p.observacoes}</div>}
-        {p.motivo_cancelamento && <div className="mt-2 text-sm text-red-700">Motivo do cancelamento: {p.motivo_cancelamento}</div>}
+        {p.motivo_cancelamento && <div className="mt-2 text-sm text-red-400">Motivo do cancelamento: {p.motivo_cancelamento}</div>}
       </Cartao>
 
       {podeAvancar && (
@@ -161,23 +161,23 @@ export default async function DetalhePedido({ params }: PageProps<"/pedidos/[id]
             <div key={i.produto_id} className="flex justify-between gap-2">
               <span className="min-w-0">
                 <b>{i.quantidade}×</b> {i.linha.startsWith("Açaí mesclado") ? "Mesclado " : ""}{i.descricao}
-                <span className="block text-xs text-slate-400">{formatarReais(i.preco_unitario_centavos)} cada</span>
+                <span className="block text-xs text-white/40">{formatarReais(i.preco_unitario_centavos)} cada</span>
               </span>
               <span className="shrink-0">{formatarReais(i.quantidade * i.preco_unitario_centavos)}</span>
             </div>
           ))}
-          <div className="mt-2 space-y-1 border-t border-slate-100 pt-2">
-            {p.desconto_centavos > 0 && <div className="flex justify-between text-green-700"><span>Desconto de volume</span><span>−{formatarReais(p.desconto_centavos)}</span></div>}
+          <div className="mt-2 space-y-1 border-t border-white/5 pt-2">
+            {p.desconto_centavos > 0 && <div className="flex justify-between text-emerald-400"><span>Desconto de volume</span><span>−{formatarReais(p.desconto_centavos)}</span></div>}
             {p.tipo === "entrega" && (
               <div className="flex justify-between">
-                <span>Entrega{p.taxa_entrega_centavos !== p.taxa_entrega_sugerida_centavos && <span className="text-slate-400"> (sugerida {formatarReais(p.taxa_entrega_sugerida_centavos)})</span>}</span>
+                <span>Entrega{p.taxa_entrega_centavos !== p.taxa_entrega_sugerida_centavos && <span className="text-white/40"> (sugerida {formatarReais(p.taxa_entrega_sugerida_centavos)})</span>}</span>
                 <span>{formatarReais(p.taxa_entrega_centavos)}</span>
               </div>
             )}
             {p.acrescimo_cartao_centavos > 0 && <div className="flex justify-between"><span>Acréscimo do cartão</span><span>{formatarReais(p.acrescimo_cartao_centavos)}</span></div>}
             <div className="flex justify-between text-base font-bold"><span>Total ({nomeFormaPagamento(p.forma_pagamento)})</span><span>{formatarReais(p.total_centavos)}</span></div>
             {dono && vendido && !p.a_preco_de_custo && (
-              <div className={`flex justify-between ${p.status_pagamento === "pago" ? "text-green-700" : "text-slate-500"}`}>
+              <div className={`flex justify-between ${p.status_pagamento === "pago" ? "text-emerald-400" : "text-white/50"}`}>
                 <span>
                   {p.status_pagamento === "pago" ? "Lucro" : "Lucro a receber (entra quando pagar)"} (custo {formatarReais(p.custo_total_centavos)})
                 </span>
@@ -186,7 +186,7 @@ export default async function DetalhePedido({ params }: PageProps<"/pedidos/[id]
             )}
           </div>
           {p.tipo === "entrega" && p.pedido_minimo_usado != null && (
-            <div className="pt-1 text-xs text-slate-500">
+            <div className="pt-1 text-xs text-white/50">
               {String(p.distancia_km_usada ?? "").replace(".", ",")} km · mínimo {p.pedido_minimo_usado} caixa{p.pedido_minimo_usado === 1 ? "" : "s"}
             </div>
           )}
@@ -221,7 +221,7 @@ export default async function DetalhePedido({ params }: PageProps<"/pedidos/[id]
                 <BotaoEnviar estilo="secundario" className="w-full">Registrar pagamento</BotaoEnviar>
               </Formulario>
             ) : (
-              <p className="text-sm font-medium text-green-700">Pago.</p>
+              <p className="text-sm font-medium text-emerald-400">Pago.</p>
             )}
           </Cartao>
         </Secao>
@@ -232,7 +232,7 @@ export default async function DetalhePedido({ params }: PageProps<"/pedidos/[id]
           {eventos.map((e, i) => (
             <div key={i} className="flex justify-between gap-2">
               <span>{e.texto}</span>
-              <span className="text-right text-slate-500">{formatarDataHora(e.em)}{e.nome ? ` · ${e.nome}` : ""}</span>
+              <span className="text-right text-white/50">{formatarDataHora(e.em)}{e.nome ? ` · ${e.nome}` : ""}</span>
             </div>
           ))}
         </Cartao>
