@@ -101,7 +101,7 @@ export default async function Inicio() {
   }
 
   const inicioHoje = new Date(`${hoje}T00:00:00-03:00`).toISOString();
-  const [dia, ontem, mes, mesAntes, aReceber, sumidos, estoqueBaixo, novos, serie, top, leads, pedidos] = await Promise.all([
+  const [dia, ontem, mes, mesAntes, aReceber, sumidos, estoqueBaixo, novos, serie, top, leads, pedidos, doTrafego] = await Promise.all([
     resumoDoDia(hoje),
     resumoDoDia(somarDias(hoje, -1)),
     // lucro só de pedido pago; o dos pedidos ainda não pagos aparece à parte, como "a receber"
@@ -144,6 +144,13 @@ export default async function Inicio() {
       [inicioHoje],
     ).catch(() => null),
     pedidosDoDia(hoje),
+    // vendas marcadas como "cliente novo (tráfego)" no mês
+    consultarUm<{ clientes: number; total: number }>(
+      `select count(distinct cliente_id) as clientes, coalesce(sum(total_centavos), 0) as total from pedidos
+        where origem_venda = 'trafego' and status not in ('novo', 'cancelado')
+          and date_trunc('month', data_agendada) = date_trunc('month', $1::date) and data_agendada <= $1`,
+      [hoje],
+    ).catch(() => null),
   ]);
 
   const maxSerie = Math.max(1, ...serie.map((d) => d.faturamento));
@@ -157,11 +164,18 @@ export default async function Inicio() {
       <span className="rounded-md bg-amarelo px-1.5 py-0.5 text-[10px] font-black text-roxo-escuro">AO VIVO</span>
       <div className="mt-2 text-sm font-extrabold leading-tight">Sala de tráfego</div>
       <div className="mt-1 text-xs text-white/60">Qual anúncio está trazendo cliente agora</div>
-      {leads && (
-        <div className="mt-3 text-xs">
-          <b className="text-lg text-amarelo">{leads.n}</b> leads hoje · {leads.quentes} quentes
-        </div>
-      )}
+      <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs">
+        {leads && (
+          <span>
+            <b className="text-lg text-amarelo">{leads.n}</b> leads hoje · {leads.quentes} quentes
+          </span>
+        )}
+        {doTrafego && (
+          <span>
+            <b className="text-lg text-amarelo">{doTrafego.clientes}</b> clientes do tráfego no mês · {formatarReais(doTrafego.total)}
+          </span>
+        )}
+      </div>
     </Link>
   );
 

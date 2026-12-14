@@ -7,7 +7,7 @@ import { Aviso, Botao, Cartao, Secao, classeCampo } from "@/components/ui";
 import type { ClienteResumo, Config, ProdutoCatalogo } from "@/lib/dados";
 import { formatarReais, lerReais } from "@/lib/regras/dinheiro";
 import { formatarData } from "@/lib/regras/horario";
-import { calcularPedido, precoConsumidor, precoDeCusto, type FormaPagamento, type RegraDesconto, type TipoPedido } from "@/lib/regras/pedido";
+import { ORIGEM_VENDA, calcularPedido, precoConsumidor, precoDeCusto, type FormaPagamento, type OrigemVenda, type RegraDesconto, type TipoPedido } from "@/lib/regras/pedido";
 import { formatarWhatsapp } from "@/lib/regras/telefone";
 import { habitosDoCliente, salvarPedido } from "./acoes";
 
@@ -24,6 +24,7 @@ export type PedidoInicial = {
   liberado: boolean;
   comprador_nome?: string | null;
   comprador_telefone?: string | null;
+  origem_venda?: OrigemVenda | null;
   itens: { produto_id: string; quantidade: number }[];
 };
 
@@ -71,6 +72,7 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
   const [compradorTel, setCompradorTel] = useState(formatarWhatsapp(inicial?.comprador_telefone));
   const [liberar, setLiberar] = useState(inicial?.liberado ?? false);
   const [forcar, setForcar] = useState(false);
+  const [origem, setOrigem] = useState<OrigemVenda | null>(inicial?.origem_venda ?? null);
   const [erro, setErro] = useState<{ texto: string; semEstoque?: boolean } | null>(null);
   const [enviando, iniciar] = useTransition();
   const [habitos, setHabitos] = useState<Awaited<ReturnType<typeof habitosDoCliente>> | null>(null);
@@ -83,7 +85,12 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
   useEffect(() => {
     if (!clienteId || inicial || avulso) return;
     let ativo = true;
-    habitosDoCliente(clienteId).then((h) => ativo && setHabitos(h));
+    habitosDoCliente(clienteId).then((h) => {
+      if (!ativo) return;
+      setHabitos(h);
+      // quem já comprou antes já vem marcado como recorrente (dá para trocar)
+      if (h.ultimo.length > 0) setOrigem((o) => o ?? "recorrente");
+    });
     return () => {
       ativo = false;
     };
@@ -140,7 +147,9 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
   const bloqueio =
     !cliente
       ? "Escolha o cliente"
-      : calc.total_caixas === 0
+      : !avulso && !inicial && !origem
+        ? "Marque de onde veio a venda"
+        : calc.total_caixas === 0
         ? "Adicione caixas"
         : calc.fora_do_horario
           ? "Horário fora do funcionamento"
@@ -169,6 +178,7 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
         forcar_estoque: forcar,
         comprador_nome: compradorNome,
         comprador_telefone: compradorTel,
+        origem_venda: avulso ? "avulsa" : origem,
       });
       if (r.ok) router.push(`/pedidos/${r.id}`);
       else setErro({ texto: r.erro, semEstoque: r.semEstoque });
@@ -276,11 +286,38 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
           {aCusto && <div className="mt-1 text-sm font-semibold text-violet-300">Loja própria: preço de custo, fora do faturamento e do lucro</div>}
         </div>
         {!inicial && (
-          <button type="button" onClick={() => (setClienteId(""), setHabitos(null))} className="shrink-0 text-sm font-medium text-violet-300">
+          <button type="button" onClick={() => (setClienteId(""), setHabitos(null), setOrigem(null))} className="shrink-0 text-sm font-medium text-violet-300">
             Trocar
           </button>
         )}
       </Cartao>
+
+      {!avulso && (
+        <Secao titulo="De onde veio essa venda?">
+          <div className="grid grid-cols-2 gap-2">
+            {(["trafego", "recorrente", "indicacao", "avulsa"] as const).map((o) => (
+              <button
+                key={o}
+                type="button"
+                onClick={() => setOrigem(o)}
+                aria-pressed={origem === o}
+                className={`rounded-xl px-2 py-2.5 text-center text-sm font-semibold ring-1 ${
+                  origem === o
+                    ? o === "trafego"
+                      ? "bg-amarelo/15 text-amarelo ring-amarelo/70"
+                      : "bg-violet-500/25 text-white ring-violet-400/60"
+                    : "bg-white/5 text-white/70 ring-white/10"
+                }`}
+              >
+                {{ trafego: "🎯 ", recorrente: "🔁 ", indicacao: "🤝 ", avulsa: "🛍️ " }[o]}
+                {ORIGEM_VENDA[o].curto}
+                <span className="mt-0.5 block text-[10px] font-normal leading-tight text-white/50">{ORIGEM_VENDA[o].desc}</span>
+              </button>
+            ))}
+          </div>
+          {origem === "trafego" && <p className="mt-1.5 text-xs text-amarelo/80">Conta como venda real na Sala de tráfego.</p>}
+        </Secao>
+      )}
 
       {avulso && (
         <Secao titulo="Comprador (opcional)">

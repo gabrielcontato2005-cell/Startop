@@ -6,6 +6,7 @@ import { NOME_CLIENTE_SQL, PAGAMENTO, ROTULO_AVANCAR, STATUS, ehUuid, lerConfig,
 import { consultar, consultarUm } from "@/lib/db";
 import { formatarReais } from "@/lib/regras/dinheiro";
 import { formatarData, formatarDataHora } from "@/lib/regras/horario";
+import { ORIGEM_VENDA, type OrigemVenda } from "@/lib/regras/pedido";
 import { nomeFormaPagamento, textoResumoPedido } from "@/lib/regras/resumo";
 import { formatarWhatsapp, linkWhatsapp } from "@/lib/regras/telefone";
 import { exigirUsuario } from "@/lib/sessao";
@@ -20,7 +21,7 @@ type Pedido = {
   forma_pagamento: string; subtotal_centavos: number; desconto_centavos: number; taxa_entrega_sugerida_centavos: number;
   taxa_entrega_centavos: number; acrescimo_cartao_centavos: number; total_centavos: number; pago_centavos: number;
   custo_total_centavos: number; lucro_centavos: number; total_caixas: number; distancia_km_usada: number | null;
-  pedido_minimo_usado: number | null; a_preco_de_custo: boolean; avulsa: boolean; comprador_nome: string | null; liberado_por: string | null; observacoes: string | null; motivo_cancelamento: string | null;
+  pedido_minimo_usado: number | null; a_preco_de_custo: boolean; avulsa: boolean; comprador_nome: string | null; origem_venda: OrigemVenda | null; liberado_por: string | null; observacoes: string | null; motivo_cancelamento: string | null;
   criado_em: string; criado_por: string | null;
 };
 
@@ -114,6 +115,9 @@ export default async function DetalhePedido({ params }: PageProps<"/pedidos/[id]
         <Etiqueta cor={STATUS[p.status].cor}>{STATUS[p.status].nome}</Etiqueta>
         {p.status !== "cancelado" && <Etiqueta cor={PAGAMENTO[p.status_pagamento].cor}>{PAGAMENTO[p.status_pagamento].nome}</Etiqueta>}
         {p.avulsa && <Etiqueta cor="bg-amarelo/30 text-white">Venda avulsa · consumidor</Etiqueta>}
+        {p.origem_venda && !p.avulsa && (
+          <Etiqueta cor={p.origem_venda === "trafego" ? "bg-amarelo/15 text-amarelo" : "bg-white/10 text-white/70"}>{ORIGEM_VENDA[p.origem_venda].nome}</Etiqueta>
+        )}
         {p.a_preco_de_custo && <Etiqueta cor="bg-violet-500/20 text-violet-300">Loja própria · preço de custo</Etiqueta>}
         {p.liberado_por && <Etiqueta cor="bg-amarelo/15 text-amarelo">Abaixo do mínimo, liberado por {p.liberado_por}</Etiqueta>}
       </div>
