@@ -1,7 +1,7 @@
 import type { Acao, InfoAnuncio, LinhaInsight } from "./trafego";
 
 // Dados de exemplo para o painel de tráfego abrir antes do token da Meta estar na Vercel (e em ?exemplo=1).
-// Números inventados, mas no tamanho de uma conta pequena como a da Ápice/StarTop.
+// Números inventados, mas no tamanho de uma conta pequena como a da StarTop.
 
 type Base = {
   id: string;
@@ -26,8 +26,8 @@ const BASES: Base[] = [
   { id: "900000000000001", nome: "Reel dono com a casquinha", conjunto: "Lojistas RJ aberto", campanhaId: "800000000000001", campanha: "atacado_leads_rj", objetivo: "OUTCOME_LEADS", meta: "OFFSITE_CONVERSIONS", gasto: 84.3, impressoes: 9400, freq: 1.6, cliques: 151, lpv: 122, resultado: ["lead", 14], video: [3100, 2200, 1300, 800, 430, 1150] },
   { id: "900000000000002", nome: "Foto caixas linha premium", conjunto: "Lojistas RJ aberto", campanhaId: "800000000000001", campanha: "atacado_leads_rj", objetivo: "OUTCOME_LEADS", meta: "OFFSITE_CONVERSIONS", gasto: 61.9, impressoes: 8100, freq: 1.5, cliques: 72, lpv: 49, resultado: ["lead", 4] },
   { id: "900000000000003", nome: "Reel entrega 24h", conjunto: "Lojistas RJ aberto", campanhaId: "800000000000001", campanha: "atacado_leads_rj", objetivo: "OUTCOME_LEADS", meta: "OFFSITE_CONVERSIONS", gasto: 38.5, impressoes: 6900, freq: 1.4, cliques: 41, lpv: 30, resultado: ["lead", 0], video: [1150, 700, 380, 190, 90, 320] },
-  { id: "900000000000004", nome: "Reel Seu delivery está aberto", conjunto: "Donos de restaurante BR", campanhaId: "800000000000002", campanha: "apice_perfil_ig", objetivo: "OUTCOME_TRAFFIC", meta: "PROFILE_VISIT", gasto: 25, impressoes: 5200, freq: 1.3, cliques: 88, resultado: ["instagram_profile_visit", 41], video: [1900, 1300, 820, 520, 300, 700] },
-  { id: "900000000000005", nome: "Reel O iFood está te avisando", conjunto: "Donos de restaurante BR", campanhaId: "800000000000002", campanha: "apice_perfil_ig", objetivo: "OUTCOME_TRAFFIC", meta: "PROFILE_VISIT", gasto: 22.4, impressoes: 4700, freq: 1.2, cliques: 39, resultado: ["instagram_profile_visit", 17], video: [900, 560, 300, 160, 80, 260] },
+  { id: "900000000000004", nome: "Reel fábrica por dentro", conjunto: "Lojistas RJ", campanhaId: "800000000000002", campanha: "startop_perfil_ig", objetivo: "OUTCOME_TRAFFIC", meta: "PROFILE_VISIT", gasto: 25, impressoes: 5200, freq: 1.3, cliques: 88, resultado: ["instagram_profile_visit", 41], video: [1900, 1300, 820, 520, 300, 700] },
+  { id: "900000000000005", nome: "Reel sabores do verão", conjunto: "Lojistas RJ", campanhaId: "800000000000002", campanha: "startop_perfil_ig", objetivo: "OUTCOME_TRAFFIC", meta: "PROFILE_VISIT", gasto: 22.4, impressoes: 4700, freq: 1.2, cliques: 39, resultado: ["instagram_profile_visit", 17], video: [900, 560, 300, 160, 80, 260] },
   { id: "900000000000006", nome: "Bastidor da fábrica", conjunto: "Itaguaí 15 km", campanhaId: "800000000000003", campanha: "startop_seguidores", objetivo: "OUTCOME_ENGAGEMENT", meta: "POST_ENGAGEMENT", gasto: 30, impressoes: 11800, freq: 2.1, cliques: 60, resultado: ["post_engagement", 690], extra: [["onsite_conversion.follow", 58]], video: [4300, 3100, 2000, 1300, 760, 1800] },
   { id: "900000000000007", nome: "Carrossel sabores", conjunto: "Itaguaí 15 km", campanhaId: "800000000000003", campanha: "startop_seguidores", objetivo: "OUTCOME_ENGAGEMENT", meta: "POST_ENGAGEMENT", gasto: 30, impressoes: 9900, freq: 3.6, cliques: 31, resultado: ["post_engagement", 210], extra: [["onsite_conversion.follow", 9]] },
   { id: "900000000000008", nome: "Reel açaí na tigela 1kg", conjunto: "Costa Verde", campanhaId: "800000000000004", campanha: "startop_reconhecimento", objetivo: "OUTCOME_AWARENESS", meta: "REACH", gasto: 20, impressoes: 16500, freq: 1.9, cliques: 40, video: [3600, 2300, 1400, 900, 520, 1300] },
@@ -83,7 +83,7 @@ export const LEADS_EXEMPLO = [
   { origem: "atacado", nome: "Rafaela · Açaí da Praça", temperatura: "quente", utm_content: "900000000000001", minutos: 3 },
   { origem: "atacado", nome: "Marcos · Gelato Mangaratiba", temperatura: "quente", utm_content: "900000000000001", minutos: 21 },
   { origem: "atacado", nome: "Juliana · Point do Açaí", temperatura: "morno", utm_content: "900000000000002", minutos: 48 },
-  { origem: "apice", nome: "Tiago · Pastelaria do Tio", temperatura: "quente", utm_content: null, minutos: 75 },
+  { origem: "atacado", nome: "Tiago · Açaí do Porto", temperatura: "quente", utm_content: null, minutos: 75 },
   { origem: "atacado", nome: "Bruno · Sorveteria Central", temperatura: "quente", utm_content: "900000000000001", minutos: 130 },
   { origem: "atacado", nome: "Carla · Açaí Express", temperatura: "frio", utm_content: "900000000000002", minutos: 190 },
 ] as const;
