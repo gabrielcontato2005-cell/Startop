@@ -42,14 +42,18 @@ export type ProdutoCatalogo = {
   reservado: number;
   estoque_minimo: number;
   ativo: boolean;
+  sabor_id: string;
+  foto_url: string | null;
+  video_url: string | null;
 };
 
 /** Catálogo com saldo de estoque, sem custo (serve para qualquer perfil). */
 export async function lerCatalogo(somenteAtivos = true): Promise<ProdutoCatalogo[]> {
   return consultar<ProdutoCatalogo>(`
     select vp.id, vp.sabor, vp.nome, vp.linha, vp.linha_id, vp.categoria, vp.linha_ordem, vp.tamanho_litros, vp.preco_centavos, vp.preco_consumidor_centavos,
-           e.fisico - e.reservado as disponivel, e.fisico, e.reservado, vp.estoque_minimo, vp.ativo
-      from v_produtos vp join estoque e on e.produto_id = vp.id
+           e.fisico - e.reservado as disponivel, e.fisico, e.reservado, vp.estoque_minimo, vp.ativo,
+           vp.sabor_id, s.foto_url, s.video_url
+      from v_produtos vp join estoque e on e.produto_id = vp.id join sabores s on s.id = vp.sabor_id
      where $1::boolean is false or vp.ativo
      order by vp.linha_ordem, vp.tamanho_litros desc, vp.sabor`, [somenteAtivos]);
 }
@@ -60,14 +64,13 @@ export type ProdutoComCusto = ProdutoCatalogo & {
   custo_unitario_centavos: number;
   margem_centavos: number;
   margem_pct: number | null;
-  sabor_id: string;
 };
 
 /** Catálogo com custo e margem: só para o dono. */
 export async function lerCatalogoComCusto(): Promise<ProdutoComCusto[]> {
   return consultar<ProdutoComCusto>(`
-    select vp.*, e.fisico - e.reservado as disponivel, e.fisico, e.reservado
-      from v_produtos vp join estoque e on e.produto_id = vp.id
+    select vp.*, e.fisico - e.reservado as disponivel, e.fisico, e.reservado, s.foto_url, s.video_url
+      from v_produtos vp join estoque e on e.produto_id = vp.id join sabores s on s.id = vp.sabor_id
      order by vp.linha_ordem, vp.tamanho_litros desc, vp.sabor`);
 }
 

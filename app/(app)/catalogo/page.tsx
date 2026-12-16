@@ -58,6 +58,11 @@ export default async function CatalogoClientes({ searchParams }: PageProps<"/cat
           <a href={linkWhatsapp(null, convite)} target="_blank" rel="noreferrer" className="flex min-h-12 items-center justify-center rounded-xl bg-[#25D366] px-3 font-semibold text-white">
             Mandar no WhatsApp
           </a>
+          {dono && (
+            <Link href="/produtos/fotos" className="col-span-2 flex min-h-11 items-center justify-center rounded-xl bg-amarelo/15 text-sm font-semibold text-amarelo ring-1 ring-amarelo/30">
+              Fotos e vídeos de cada sabor
+            </Link>
+          )}
           <a href="/pedir" target="_blank" className="col-span-2 flex min-h-11 items-center justify-center rounded-xl bg-white/5 text-sm font-semibold text-white/80 ring-1 ring-white/10">
             Abrir o catálogo como o cliente vê
           </a>

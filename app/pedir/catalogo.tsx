@@ -19,6 +19,10 @@ export type ItemCatalogo = {
   categoria: "acai" | "sorvete" | "outros";
   tamanho_litros: number | null;
   preco_centavos: number;
+  /** foto do sabor ou, sem ela, a foto da caixa da linha */
+  foto: string | null;
+  foto_propria: boolean;
+  video: string | null;
 };
 
 type Props = {
@@ -119,6 +123,7 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
   const [aviso, setAviso] = useState("");
   const [pronto, setPronto] = useState<{ codigo: string; numero: number; mensagem: string } | null>(null);
   const [meus, setMeus] = useState<PedidoSalvo[]>([]);
+  const [aberto, setAberto] = useState<ItemCatalogo | null>(null);
   const [enviando, iniciar] = useTransition();
   const inicio = useRef(0);
 
@@ -458,33 +463,51 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
         {porLinha.map(([linha, lista]) => (
           <section key={linha} className="mt-4">
             <h2 className="mb-2 text-xs font-bold uppercase tracking-wider text-amarelo/90">{linha}</h2>
-            <div className="divide-y divide-white/5 overflow-hidden rounded-2xl bg-white/[0.04] ring-1 ring-white/10">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               {lista.map((p) => {
                 const q = qtd[p.id] ?? 0;
                 return (
-                  <div key={p.id} className={`flex items-center gap-3 px-4 py-3 ${q > 0 ? "bg-amarelo/[0.07]" : ""}`}>
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate font-semibold">{p.sabor}</div>
-                      <div className="text-sm text-white/55">
+                  <div key={p.id} className={`overflow-hidden rounded-2xl bg-white/[0.05] ring-1 ${q > 0 ? "ring-2 ring-amarelo" : "ring-white/10"}`}>
+                    <button type="button" onClick={() => setAberto(p)} className="relative block aspect-square w-full bg-black/30" aria-label={`Ver ${p.nome}`}>
+                      {p.foto ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={p.foto} alt={p.nome} loading="lazy" className="h-full w-full object-cover" />
+                      ) : (
+                        <span className="flex h-full items-center justify-center text-5xl">{p.linha.toLowerCase().includes("colher") ? "🥄" : "🥛"}</span>
+                      )}
+                      {p.video && (
+                        <span className="absolute left-2 top-2 flex items-center gap-1 rounded-full bg-black/70 px-2.5 py-1 text-xs font-bold">
+                          ▶ Vídeo
+                        </span>
+                      )}
+                      {q > 0 && (
+                        <span className="absolute right-2 top-2 flex h-8 min-w-8 items-center justify-center rounded-full bg-amarelo px-2 text-sm font-extrabold text-roxo-escuro shadow">
+                          {q}
+                        </span>
+                      )}
+                    </button>
+                    <div className="p-2.5">
+                      <div className="truncate text-sm font-bold">{p.sabor}</div>
+                      <div className="mb-2 text-xs text-white/55">
                         {p.tamanho_litros ? `Caixa ${p.tamanho_litros} L · ` : ""}
-                        <span className="font-semibold text-white/85">{formatarReais(p.preco_centavos)}</span>
+                        <span className="font-bold text-white/90">{formatarReais(p.preco_centavos)}</span>
                       </div>
+                      {q === 0 ? (
+                        <button onClick={() => mudar(p.id, 1)} className="min-h-10 w-full rounded-xl bg-amarelo text-sm font-extrabold text-roxo-escuro" aria-label={`Adicionar ${p.nome}`}>
+                          + Pedir
+                        </button>
+                      ) : (
+                        <div className="flex items-center justify-between rounded-xl bg-white/[0.06] ring-1 ring-white/15">
+                          <button onClick={() => mudar(p.id, -1)} className="h-10 w-10 text-xl font-bold" aria-label={`Tirar ${p.nome}`}>
+                            −
+                          </button>
+                          <span className="font-extrabold tabular-nums">{q}</span>
+                          <button onClick={() => mudar(p.id, 1)} className="h-10 w-10 text-xl font-bold text-amarelo" aria-label={`Mais ${p.nome}`}>
+                            +
+                          </button>
+                        </div>
+                      )}
                     </div>
-                    {q === 0 ? (
-                      <button onClick={() => mudar(p.id, 1)} className="min-h-10 rounded-xl bg-amarelo px-4 text-sm font-extrabold text-roxo-escuro" aria-label={`Adicionar ${p.nome}`}>
-                        + Pedir
-                      </button>
-                    ) : (
-                      <div className="flex items-center gap-1 rounded-xl bg-white/[0.06] ring-1 ring-white/15">
-                        <button onClick={() => mudar(p.id, -1)} className="h-10 w-10 text-xl font-bold" aria-label={`Tirar ${p.nome}`}>
-                          −
-                        </button>
-                        <span className="w-7 text-center font-extrabold tabular-nums">{q}</span>
-                        <button onClick={() => mudar(p.id, 1)} className="h-10 w-10 text-xl font-bold text-amarelo" aria-label={`Mais ${p.nome}`}>
-                          +
-                        </button>
-                      </div>
-                    )}
                   </div>
                 );
               })}
@@ -496,6 +519,42 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
           {configAtacado.marca} · Distribuidora Costa Verde · preços de atacado
         </p>
       </main>
+
+      {aberto && (
+        <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/80 sm:items-center" onClick={() => setAberto(null)}>
+          <div className="max-h-dvh w-full max-w-md overflow-y-auto rounded-t-3xl bg-[#2a0725] pb-6 ring-1 ring-white/10 sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+            <div className="relative bg-black">
+              {aberto.video ? (
+                <video src={aberto.video} poster={aberto.foto ?? undefined} autoPlay muted loop playsInline controls className="max-h-[65dvh] w-full object-contain" />
+              ) : aberto.foto ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={aberto.foto} alt={aberto.nome} className="max-h-[65dvh] w-full object-contain" />
+              ) : null}
+              <button onClick={() => setAberto(null)} className="absolute right-3 top-3 h-10 w-10 rounded-full bg-black/70 text-xl" aria-label="Fechar">
+                ✕
+              </button>
+            </div>
+            <div className="px-5 pt-4">
+              <div className="text-xs font-bold uppercase tracking-wider text-amarelo/90">{aberto.linha}</div>
+              <div className="text-2xl font-extrabold">{aberto.sabor}</div>
+              <div className="mb-4 text-white/65">
+                {aberto.tamanho_litros ? `Caixa ${aberto.tamanho_litros} L · ` : ""}
+                <b className="text-white">{formatarReais(aberto.preco_centavos)}</b>
+              </div>
+              <div className="flex items-center gap-3">
+                <div className="flex items-center rounded-xl bg-white/[0.06] ring-1 ring-white/15">
+                  <button onClick={() => mudar(aberto.id, -1)} className="h-12 w-12 text-2xl font-bold" aria-label="Tirar uma">−</button>
+                  <span className="w-8 text-center text-lg font-extrabold tabular-nums">{qtd[aberto.id] ?? 0}</span>
+                  <button onClick={() => mudar(aberto.id, 1)} className="h-12 w-12 text-2xl font-bold text-amarelo" aria-label="Mais uma">+</button>
+                </div>
+                <button onClick={() => { if (!qtd[aberto.id]) mudar(aberto.id, 1); setAberto(null); }} className="min-h-12 flex-1 rounded-xl bg-amarelo font-extrabold text-roxo-escuro">
+                  {qtd[aberto.id] ? "Pronto" : "+ Pedir"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {escolhidos.length > 0 && (
         <div className="fixed inset-x-0 bottom-0 z-20 border-t border-white/10 bg-[#2a0725]/95 p-4 backdrop-blur">

@@ -22,7 +22,7 @@ export default async function Produtos() {
   }
 
   return (
-    <Pagina titulo="Produtos e preços" voltar="/mais" acao={<BotaoLink href="/produtos/descontos" estilo="secundario">Descontos</BotaoLink>}>
+    <Pagina titulo="Produtos e preços" voltar="/mais" acao={<div className="flex gap-2"><BotaoLink href="/produtos/fotos" estilo="secundario">Fotos</BotaoLink><BotaoLink href="/produtos/descontos" estilo="secundario">Descontos</BotaoLink></div>}>
       {[...grupos].map(([chave, lista]) => {
         const [linhaId, tamanho] = chave.split("|");
         const ref = lista[0];

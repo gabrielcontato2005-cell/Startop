@@ -38,3 +38,14 @@ describe("catálogo do cliente", () => {
     expect(m).toContain("https://x/pedir/p/abc");
   });
 });
+
+describe("foto da caixa", () => {
+  it("escolhe a caixa certa pela linha", async () => {
+    const { fotoDaCaixa } = await import("@/lib/regras/catalogo");
+    expect(fotoDaCaixa({ linha: "Sorvete premium", sabor: "Creme de tapioca", categoria: "sorvete" })).toContain("tapioca");
+    expect(fotoDaCaixa({ linha: "Açaí mesclado", sabor: "Ninho", categoria: "acai" })).toContain("acai-mesclado");
+    expect(fotoDaCaixa({ linha: "Açaí tradicional", sabor: "Cupuaçu", categoria: "acai" })).toContain("acai-tradicional");
+    expect(fotoDaCaixa({ linha: "Sorvete tradicional", sabor: "Flocos", categoria: "sorvete" })).toContain("sorvete-tradicional");
+    expect(fotoDaCaixa({ linha: "Colheres", sabor: "Colher longa", categoria: "outros" })).toBeNull();
+  });
+});

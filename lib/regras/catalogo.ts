@@ -79,3 +79,20 @@ export function mensagemPedidoCatalogo(d: {
     `Acompanhar: ${d.link}`,
   ].join("\n");
 }
+
+/**
+ * Foto da caixa da linha, usada quando o sabor ainda não tem foto própria (arquivos em public/catalogo).
+ * Outros produtos (leite em pó, colheres) ficam sem foto.
+ */
+export function fotoDaCaixa(p: { linha: string; sabor: string; categoria: string }): string | null {
+  const linha = p.linha.toLowerCase();
+  const sabor = p.sabor.toLowerCase();
+  if (p.categoria === "outros") return null;
+  if (sabor.includes("tapioca")) return "/catalogo/caixa-tapioca.jpg";
+  if (linha.includes("americano") || sabor === "creme americano") return "/catalogo/caixa-creme-americano.jpg";
+  if (linha.includes("mesclado")) return "/catalogo/caixa-acai-mesclado.jpg";
+  if (linha.includes("gourmet")) return "/catalogo/caixa-acai-gourmet.jpg";
+  if (p.categoria === "acai") return "/catalogo/caixa-acai-tradicional.jpg";
+  if (linha.includes("premium")) return "/catalogo/caixa-sorvete-premium.jpg";
+  return "/catalogo/caixa-sorvete-tradicional.jpg";
+}

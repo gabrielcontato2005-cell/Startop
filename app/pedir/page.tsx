@@ -1,5 +1,6 @@
 import { lerCatalogo, lerConfig, lerRegras } from "@/lib/dados";
 import { configAtacado } from "@/lib/leads-config";
+import { fotoDaCaixa } from "@/lib/regras/catalogo";
 import { hojeSP } from "@/lib/regras/horario";
 import Catalogo, { type ItemCatalogo } from "./catalogo";
 
@@ -18,6 +19,9 @@ export default async function Pedir() {
     categoria: p.categoria,
     tamanho_litros: p.tamanho_litros,
     preco_centavos: p.preco_centavos,
+    foto: p.foto_url ?? fotoDaCaixa(p),
+    foto_propria: Boolean(p.foto_url),
+    video: p.video_url,
   }));
   return (
     <Catalogo
