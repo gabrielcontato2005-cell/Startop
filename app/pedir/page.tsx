@@ -10,7 +10,12 @@ export const dynamic = "force-dynamic";
 
 export default async function Pedir() {
   const [catalogo, regras, cfg] = await Promise.all([lerCatalogo(true), lerRegras(), lerConfig()]);
-  const itens: ItemCatalogo[] = catalogo.map((p) => ({
+  // dentro de cada linha, os sabores com foto real aparecem primeiro
+  const comFoto = (l: string, f: string | null) => `${l}|${f ? 0 : 1}`;
+  const ordenado = [...catalogo].sort((a, b) =>
+    a.linha === b.linha ? comFoto(a.linha, a.foto_url).localeCompare(comFoto(b.linha, b.foto_url)) : 0,
+  );
+  const itens: ItemCatalogo[] = ordenado.map((p) => ({
     id: p.id,
     sabor: p.sabor,
     nome: p.nome,

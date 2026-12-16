@@ -49,3 +49,13 @@ describe("foto da caixa", () => {
     expect(fotoDaCaixa({ linha: "Colheres", sabor: "Colher longa", categoria: "outros" })).toBeNull();
   });
 });
+
+describe("vídeo do Instagram", () => {
+  it("monta o endereço de incorporação", async () => {
+    const { embedInstagram } = await import("@/lib/regras/catalogo");
+    expect(embedInstagram("https://www.instagram.com/reel/Dg5y2BVSkt3/")).toBe("https://www.instagram.com/reel/Dg5y2BVSkt3/embed/");
+    expect(embedInstagram("https://www.instagram.com/distribuidora_startopcostav/reel/Dg5y2BVSkt3/")).toBe("https://www.instagram.com/reel/Dg5y2BVSkt3/embed/");
+    expect(embedInstagram("https://x.supabase.co/storage/v1/object/public/catalogo/a/video.mp4")).toBeNull();
+    expect(embedInstagram(null)).toBeNull();
+  });
+});

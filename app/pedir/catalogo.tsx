@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { configAtacado } from "@/lib/leads-config";
 import { formatarReais, percentualDe } from "@/lib/regras/dinheiro";
+import { embedInstagram } from "@/lib/regras/catalogo";
 import { formatarData, somarDias } from "@/lib/regras/horario";
 import { CAMPOS_ORIGEM } from "@/lib/regras/lead";
 import { calcularDescontos, type RegraDesconto } from "@/lib/regras/pedido";
@@ -476,7 +477,7 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
                         <span className="flex h-full items-center justify-center text-5xl">{p.linha.toLowerCase().includes("colher") ? "🥄" : "🥛"}</span>
                       )}
                       {p.video && (
-                        <span className="absolute left-2 top-2 flex items-center gap-1 rounded-full bg-black/70 px-2.5 py-1 text-xs font-bold">
+                        <span className="absolute bottom-2 left-2 flex items-center gap-1 rounded-full bg-black/75 px-2.5 py-1 text-xs font-bold">
                           ▶ Vídeo
                         </span>
                       )}
@@ -524,7 +525,15 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
         <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/80 sm:items-center" onClick={() => setAberto(null)}>
           <div className="max-h-dvh w-full max-w-md overflow-y-auto rounded-t-3xl bg-[#2a0725] pb-6 ring-1 ring-white/10 sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
             <div className="relative bg-black">
-              {aberto.video ? (
+              {embedInstagram(aberto.video) ? (
+                <iframe
+                  src={embedInstagram(aberto.video)!}
+                  title={`Vídeo ${aberto.sabor}`}
+                  className="h-[70dvh] w-full border-0 bg-white"
+                  allow="autoplay; encrypted-media; picture-in-picture"
+                  loading="lazy"
+                />
+              ) : aberto.video ? (
                 <video src={aberto.video} poster={aberto.foto ?? undefined} autoPlay muted loop playsInline controls className="max-h-[65dvh] w-full object-contain" />
               ) : aberto.foto ? (
                 // eslint-disable-next-line @next/next/no-img-element

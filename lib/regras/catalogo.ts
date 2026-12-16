@@ -96,3 +96,9 @@ export function fotoDaCaixa(p: { linha: string; sabor: string; categoria: string
   if (linha.includes("premium")) return "/catalogo/caixa-sorvete-premium.jpg";
   return "/catalogo/caixa-sorvete-tradicional.jpg";
 }
+
+/** Endereço de incorporação de um reel/post do Instagram; null se o vídeo não for do Instagram. */
+export function embedInstagram(url: string | null | undefined): string | null {
+  const m = url?.match(/^https:\/\/www\.instagram\.com\/(?:[\w.]+\/)?(reel|p)\/([\w-]+)\/?/);
+  return m ? `https://www.instagram.com/${m[1]}/${m[2]}/embed/` : null;
+}
