@@ -6,8 +6,9 @@ export const metadata: Metadata = {
   title: { absolute: `${configAtacado.marca} · Catálogo e pedidos` },
   description: "Escolha os sabores de açaí e sorvete, faça seu pedido e acompanhe a entrega.",
   robots: { index: false, follow: false },
-  manifest: null,
-  appleWebApp: false,
+  // o cliente pode pôr o catálogo na tela inicial do celular, como um app (ícone "StarTop Pedir")
+  manifest: "/pedir/manifest.webmanifest",
+  appleWebApp: { capable: true, title: "StarTop Pedir", statusBarStyle: "black-translucent" },
 };
 
 export const viewport: Viewport = { themeColor: "#2a0725", colorScheme: "dark" };

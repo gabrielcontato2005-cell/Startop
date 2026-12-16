@@ -1,0 +1,17 @@
+{
+  "id": "/pedir",
+  "name": "StarTop Açaí · Pedidos",
+  "short_name": "StarTop Pedir",
+  "description": "Peça açaí e sorvete da StarTop e acompanhe a entrega.",
+  "start_url": "/pedir?origem=app",
+  "scope": "/pedir",
+  "display": "standalone",
+  "background_color": "#3d0b36",
+  "theme_color": "#2a0725",
+  "lang": "pt-BR",
+  "icons": [
+    { "src": "/pedir/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/pedir/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/pedir/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

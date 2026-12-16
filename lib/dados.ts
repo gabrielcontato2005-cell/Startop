@@ -6,6 +6,8 @@ export type Config = ConfigPedido & {
   fabrica_nome: string;
   fabrica_endereco: string;
   fabrica_cep: string | null;
+  fabrica_lat: number | null;
+  fabrica_lng: number | null;
   fabrica_whatsapp: string | null;
   sumido_fator: number;
   sumido_dias_padrao: number;
@@ -13,7 +15,7 @@ export type Config = ConfigPedido & {
 
 export async function lerConfig(): Promise<Config> {
   const c = await consultarUm<Config>(`
-    select fabrica_nome, fabrica_endereco, fabrica_cep, fabrica_whatsapp, km_por_caixa, pedido_minimo_piso, raio_max_km,
+    select fabrica_nome, fabrica_endereco, fabrica_cep, fabrica_lat::float8 as fabrica_lat, fabrica_lng::float8 as fabrica_lng, fabrica_whatsapp, km_por_caixa, pedido_minimo_piso, raio_max_km,
            taxa_entrega_modo, taxa_entrega_por_km_centavos, taxa_entrega_faixas, cartao_acrescimo_pct,
            to_char(horario_abertura, 'HH24:MI') as horario_abertura, to_char(horario_fechamento, 'HH24:MI') as horario_fechamento,
            sumido_fator, sumido_dias_padrao

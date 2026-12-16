@@ -9,7 +9,8 @@ import { formatarData, somarDias } from "@/lib/regras/horario";
 import { CAMPOS_ORIGEM } from "@/lib/regras/lead";
 import { calcularDescontos, type RegraDesconto } from "@/lib/regras/pedido";
 import { linkWhatsapp } from "@/lib/regras/telefone";
-import { enviarPedidoCatalogo } from "./acoes";
+import InstalarApp from "@/components/instalar-app";
+import { alterarPedidoCatalogo, calcularEntrega, enviarPedidoCatalogo, type ResultadoEntrega } from "./acoes";
 
 export type ItemCatalogo = {
   id: string;
@@ -33,6 +34,20 @@ type Props = {
   hoje: string;
   whatsapp: string;
   horario: string;
+  /** endereço da loja para retirada (Configurações) */
+  enderecoLoja: string;
+  /** cliente corrigindo um pedido que ainda não foi confirmado (veio do link de acompanhamento) */
+  editando?: Edicao | null;
+};
+
+export type Edicao = {
+  codigo: string;
+  numero: number;
+  loja: string;
+  itens: Record<string, number>;
+  tipo: "entrega" | "retirada";
+  pagamento: "pix" | "dinheiro" | "cartao_credito";
+  data: string;
 };
 
 type Fbq = (acao: string, evento: string, dados?: Record<string, unknown>) => void;
@@ -109,23 +124,25 @@ type PedidoSalvo = { codigo: string; numero: number; em: number };
 const campo =
   "min-h-12 w-full rounded-xl border border-white/15 bg-white/[0.06] px-3.5 text-base text-white placeholder:text-white/35 outline-none focus:border-amarelo/70 focus:ring-2 focus:ring-amarelo/25";
 
-export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, horario }: Props) {
+export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, horario, enderecoLoja, editando = null }: Props) {
   const [tela, setTela] = useState<"catalogo" | "dados" | "pronto">("catalogo");
   const [aba, setAba] = useState<(typeof ABAS)[number]["id"]>("acai");
   const [busca, setBusca] = useState("");
   const [qtd, setQtd] = useState<Record<string, number>>({});
   const [dados, setDados] = useState<Dados>(DADOS_VAZIOS);
-  const [tipo, setTipo] = useState<"entrega" | "retirada">("entrega");
-  const [pagamento, setPagamento] = useState<(typeof PAGAMENTOS)[number]["id"]>("pix");
-  const [data, setData] = useState(somarDias(hoje, 1));
+  const [tipo, setTipo] = useState<"entrega" | "retirada">(editando?.tipo ?? "entrega");
+  const [pagamento, setPagamento] = useState<(typeof PAGAMENTOS)[number]["id"]>(editando?.pagamento ?? "pix");
+  // pedido com 1 dia de antecedência (alta demanda). Alterando, mantém o dia que já estava marcado.
+  const [data, setData] = useState(editando && editando.data >= hoje ? editando.data : somarDias(hoje, 1));
   const [obs, setObs] = useState("");
   const [armadilha, setArmadilha] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [aviso, setAviso] = useState("");
-  const [pronto, setPronto] = useState<{ codigo: string; numero: number; mensagem: string } | null>(null);
+  const [pronto, setPronto] = useState<{ codigo: string; numero: number; mensagem: string; alterado?: boolean } | null>(null);
   const [meus, setMeus] = useState<PedidoSalvo[]>([]);
   const [aberto, setAberto] = useState<ItemCatalogo | null>(null);
   const [enviando, iniciar] = useTransition();
+  const [frete, setFrete] = useState<ResultadoEntrega | "calculando">(null);
   const inicio = useRef(0);
 
   // volta com o que a pessoa já tinha: dados da loja, carrinho e pedidos anteriores (só neste aparelho)
@@ -133,23 +150,41 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
     inicio.current = Date.now();
     origemDaVisita();
     const salvos = ler<Partial<Dados>>(CHAVE_DADOS, {});
-    const carrinho = ler<Record<string, number>>(CHAVE_CARRINHO, {});
+    // alterando um pedido: começa com os itens dele, não com o carrinho guardado
+    const carrinho = editando ? editando.itens : ler<Record<string, number>>(CHAVE_CARRINHO, {});
     const validos = new Set(itens.map((i) => i.id));
     // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage só existe no navegador
     setDados((d) => ({ ...d, ...salvos }));
     setQtd(Object.fromEntries(Object.entries(carrinho).filter(([id, q]) => validos.has(id) && q > 0)));
     setMeus(ler<PedidoSalvo[]>(CHAVE_PEDIDOS, []).slice(0, 5));
-  }, [itens]);
+  }, [itens, editando]);
 
   useEffect(() => {
+    if (editando) return;
     try {
       localStorage.setItem(CHAVE_CARRINHO, JSON.stringify(qtd));
     } catch {}
-  }, [qtd]);
+  }, [qtd, editando]);
 
   useEffect(() => {
     window.scrollTo({ top: 0 });
   }, [tela]);
+
+  // distância e taxa pela rua assim que o endereço está preenchido (espera a pessoa parar de digitar)
+  const { cep, logradouro, numero, bairro, cidade, uf } = dados;
+  useEffect(() => {
+    if (tela !== "dados" || tipo !== "entrega" || editando || !logradouro || !bairro) return;
+    let valido = true;
+    const t = setTimeout(async () => {
+      setFrete("calculando");
+      const r = await calcularEntrega({ cep, logradouro, numero, bairro, cidade, uf }).catch(() => null);
+      if (valido) setFrete(r);
+    }, 900);
+    return () => {
+      valido = false;
+      clearTimeout(t);
+    };
+  }, [tela, tipo, editando, cep, logradouro, numero, bairro, cidade, uf]);
 
   const abasComItens = ABAS.filter((a) => itens.some((i) => i.categoria === a.id));
   const termo = sem(busca.trim());
@@ -169,7 +204,8 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
   const subtotal = escolhidos.reduce((s, i) => s + produtos.get(i.produto_id)!.preco_centavos * i.quantidade, 0);
   const desconto = [...descontos.values()].reduce((s, v) => s + v, 0);
   const acrescimo = pagamento === "cartao_credito" ? percentualDe(subtotal - desconto, cartaoPct) : 0;
-  const total = subtotal - desconto + acrescimo;
+  const taxaEntrega = tipo === "entrega" && frete && frete !== "calculando" ? frete.taxa_centavos : 0;
+  const total = subtotal - desconto + acrescimo + taxaEntrega;
   const caixas = escolhidos.reduce((s, i) => s + (produtos.get(i.produto_id)!.categoria === "outros" ? 0 : i.quantidade), 0);
   const unidades = escolhidos.reduce((s, i) => s + i.quantidade, 0);
 
@@ -195,7 +231,7 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
 
   function irParaDados() {
     setErro(null);
-    fbq("track", "InitiateCheckout", { value: total / 100, currency: "BRL", num_items: unidades });
+    if (!editando) fbq("track", "InitiateCheckout", { value: total / 100, currency: "BRL", num_items: unidades });
     setTela("dados");
   }
 
@@ -203,6 +239,16 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
     e.preventDefault();
     setErro(null);
     iniciar(async () => {
+      if (editando) {
+        const a = await alterarPedidoCatalogo({ codigo: editando.codigo, tipo, forma_pagamento: pagamento, data, observacoes: obs, itens: escolhidos });
+        if (!a.ok) {
+          setErro(a.erro);
+          return;
+        }
+        setPronto({ ...a, alterado: true });
+        setTela("pronto");
+        return;
+      }
       const r = await enviarPedidoCatalogo({
         ...dados,
         tipo,
@@ -233,7 +279,7 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
   }
 
   const cabecalho = (
-    <header className="sticky top-0 z-20 border-b border-white/10 bg-[#2a0725]/85 backdrop-blur">
+    <header className="sticky top-0 z-20 border-b border-white/10 bg-[#2a0725]/85 pt-[env(safe-area-inset-top)] backdrop-blur">
       <div className="mx-auto flex max-w-2xl items-center gap-3 px-4 py-3">
         {tela === "dados" ? (
           <button onClick={() => setTela("catalogo")} className="-ml-2 rounded-full p-2 text-2xl leading-none text-white/70" aria-label="Voltar ao catálogo">
@@ -244,7 +290,7 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
         <img src="/atacado/logo-startop.png" alt="StarTop" className="h-9 w-auto" />
         <div className="min-w-0 flex-1 leading-tight">
           <div className="truncate text-sm font-extrabold">Catálogo</div>
-          <div className="truncate text-xs text-white/55">Entrega em 24h</div>
+          <div className="truncate text-xs text-white/55">{editando ? `Alterando o pedido nº ${editando.numero}` : "Entrega em 24h"}</div>
         </div>
         <a href={linkWhatsapp(whatsapp, "Olá! Vim pelo catálogo e tenho uma dúvida.")} target="_blank" rel="noreferrer" className="rounded-full bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-300 ring-1 ring-emerald-400/30">
           WhatsApp
@@ -259,9 +305,11 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
         {cabecalho}
         <main className="mx-auto max-w-md px-5 pb-16 pt-10 text-center">
           <div className="mx-auto mb-5 flex h-20 w-20 items-center justify-center rounded-full bg-gradient-to-br from-amarelo to-laranja text-4xl text-roxo-escuro shadow-lg shadow-amarelo/25">✓</div>
-          <h1 className="text-2xl font-extrabold">Pedido nº {pronto.numero} recebido!</h1>
+          <h1 className="text-2xl font-extrabold">Pedido nº {pronto.numero} {pronto.alterado ? "alterado!" : "recebido!"}</h1>
           <p className="mt-2 text-white/70">
-            A equipe confere o estoque e confirma pelo WhatsApp. Você acompanha cada etapa até a entrega pelo link abaixo.
+            {pronto.alterado
+              ? "Pronto, a equipe já recebeu a alteração. Você acompanha cada etapa até a entrega pelo link abaixo."
+              : "A equipe confere o estoque e confirma pelo WhatsApp. Você acompanha cada etapa até a entrega pelo link abaixo."}
           </p>
           <a
             href={linkWhatsapp(whatsapp, pronto.mensagem)}
@@ -274,9 +322,18 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
           <Link href={`/pedir/p/${pronto.codigo}`} className="mt-3 flex min-h-14 items-center justify-center rounded-2xl bg-white/[0.06] px-4 text-lg font-bold ring-1 ring-white/15">
             Acompanhar meu pedido
           </Link>
-          <button onClick={() => setTela("catalogo")} className="mt-6 text-sm font-semibold text-amarelo">
-            Fazer outro pedido
-          </button>
+          {pronto.alterado ? (
+            <Link href="/pedir" className="mt-6 inline-block text-sm font-semibold text-amarelo">
+              Fazer outro pedido
+            </Link>
+          ) : (
+            <button onClick={() => setTela("catalogo")} className="mt-6 text-sm font-semibold text-amarelo">
+              Fazer outro pedido
+            </button>
+          )}
+          <div className="mt-8 text-left">
+            <InstalarApp publico="cliente" />
+          </div>
         </main>
       </div>
     );
@@ -288,7 +345,7 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
       <div>
         {cabecalho}
         <form onSubmit={enviar} className="mx-auto max-w-2xl px-4 pb-40 pt-5">
-          <h1 className="text-2xl font-extrabold">Finalizar pedido</h1>
+          <h1 className="text-2xl font-extrabold">{editando ? `Alterar pedido nº ${editando.numero}` : "Finalizar pedido"}</h1>
           <p className="mb-5 text-sm text-white/60">
             {unidades} {unidades === 1 ? "item" : "itens"} · {formatarReais(subtotal - desconto)}
           </p>
@@ -310,8 +367,8 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
             </button>
           </section>
 
-          <h2 className="mb-2 text-sm font-bold text-white/80">Sua loja</h2>
-          <div className="mb-5 grid gap-3">
+          {!editando && <h2 className="mb-2 text-sm font-bold text-white/80">Sua loja</h2>}
+          <div className={editando ? "hidden" : "mb-5 grid gap-3"}>
             <input className={campo} type="tel" inputMode="tel" autoComplete="tel" placeholder="WhatsApp com DDD *" required value={dados.whatsapp} onChange={(e) => setDados((d) => ({ ...d, whatsapp: mascaraWhatsapp(e.target.value) }))} />
             <input className={campo} placeholder="Nome da loja *" required value={dados.loja} onChange={muda("loja")} autoComplete="organization" />
             <input className={campo} placeholder="Seu nome" value={dados.responsavel} onChange={muda("responsavel")} autoComplete="name" />
@@ -331,7 +388,31 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
               </button>
             ))}
           </div>
-          {entrega && (
+          {!entrega && (
+            <div className="mb-5 rounded-xl bg-white/[0.04] p-3 text-sm ring-1 ring-white/10">
+              <div className="font-bold">📍 Retire na loja StarTop</div>
+              <div className="text-white/70">{enderecoLoja}</div>
+              <div className="mt-1 text-xs text-white/50">Horário {horario}, no dia que você escolher abaixo.</div>
+              <a
+                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`StarTop ${enderecoLoja}`)}`}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-2 inline-block font-bold text-amarelo"
+              >
+                Abrir no Google Maps ›
+              </a>
+            </div>
+          )}
+          {entrega && editando && (
+            <p className="mb-5 rounded-xl bg-white/[0.04] p-3 text-sm text-white/65 ring-1 ring-white/10">
+              Entregamos no endereço do seu cadastro ({editando.loja}). Mudou de endereço?{" "}
+              <a href={linkWhatsapp(whatsapp, `Olá! Quero mudar o endereço do pedido nº ${editando.numero}.`)} target="_blank" rel="noreferrer" className="font-bold text-emerald-300">
+                Avise no WhatsApp
+              </a>
+              .
+            </p>
+          )}
+          {entrega && !editando && (
             <div className="mb-5 grid grid-cols-6 gap-3">
               <input className={`${campo} col-span-3`} inputMode="numeric" placeholder="CEP" value={dados.cep} onChange={muda("cep")} onBlur={(e) => buscarCep(e.target.value)} autoComplete="postal-code" />
               <input className={`${campo} col-span-3`} placeholder="Bairro *" required value={dados.bairro} onChange={muda("bairro")} />
@@ -339,33 +420,48 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
               <input className={`${campo} col-span-2`} placeholder="Nº *" required value={dados.numero} onChange={muda("numero")} />
               <input className={`${campo} col-span-6`} placeholder="Cidade" value={dados.cidade} onChange={muda("cidade")} autoComplete="address-level2" />
               {aviso && <p className="col-span-6 text-sm text-white/60">{aviso}</p>}
+              {frete === "calculando" && <p className="col-span-6 text-sm text-white/60">Calculando a distância pelo mapa…</p>}
+              {frete && frete !== "calculando" && (
+                <p className="col-span-6 rounded-xl bg-white/[0.04] p-3 text-sm ring-1 ring-white/10">
+                  🚚 <b>{String(frete.km).replace(".", ",")} km</b> da loja até você
+                  {frete.taxa_centavos > 0 ? <> · entrega <b>{formatarReais(frete.taxa_centavos)}</b></> : null}
+                  {frete.minimo != null && caixas < frete.minimo && (
+                    <span className="mt-1 block text-amber-200">
+                      Para essa distância o pedido mínimo é {frete.minimo} caixas (você tem {caixas}). A equipe confirma no WhatsApp.
+                    </span>
+                  )}
+                  {frete.fora_do_raio && <span className="mt-1 block text-amber-200">Fora da nossa área de entrega: a equipe confirma no WhatsApp.</span>}
+                </p>
+              )}
             </div>
           )}
 
-          <h2 className="mb-2 text-sm font-bold text-white/80">Para quando?</h2>
+          <h2 className="mb-1 text-sm font-bold text-white/80">Para quando?</h2>
+          <p className="mb-2 text-xs text-white/55">Pedidos com 1 dia de antecedência, por causa da alta demanda.</p>
           <div className="mb-5 grid grid-cols-3 gap-2">
-            {[hoje, somarDias(hoje, 1)].map((d, i) => (
+            {[somarDias(hoje, 1), somarDias(hoje, 2)].map((d, i) => (
               <button
                 key={d}
                 type="button"
                 onClick={() => setData(d)}
                 className={`min-h-12 rounded-xl text-sm font-bold ring-1 ${data === d ? "bg-amarelo text-roxo-escuro ring-amarelo" : "bg-white/[0.05] text-white/80 ring-white/15"}`}
               >
-                {i === 0 ? "Hoje" : "Amanhã"}
+                {i === 0 ? "Amanhã" : formatarData(d).slice(0, 5)}
               </button>
             ))}
             <input
               type="date"
-              min={hoje}
+              min={editando && editando.data < somarDias(hoje, 1) ? editando.data : somarDias(hoje, 1)}
               max={somarDias(hoje, 30)}
               value={data}
               onChange={(e) => e.target.value && setData(e.target.value)}
-              className={`min-h-12 rounded-xl border-0 px-2 text-center text-sm font-bold ring-1 ${data > somarDias(hoje, 1) ? "bg-amarelo text-roxo-escuro ring-amarelo" : "bg-white/[0.05] text-white/80 ring-white/15"}`}
+              className={`min-h-12 rounded-xl border-0 px-2 text-center text-sm font-bold ring-1 ${data > somarDias(hoje, 2) || data < somarDias(hoje, 1) ? "bg-amarelo text-roxo-escuro ring-amarelo" : "bg-white/[0.05] text-white/80 ring-white/15"}`}
               aria-label="Outro dia"
             />
           </div>
 
-          <h2 className="mb-2 text-sm font-bold text-white/80">Pagamento</h2>
+          <h2 className="mb-1 text-sm font-bold text-white/80">Pagamento</h2>
+          <p className="mb-2 text-xs text-white/55">💵 Pagamento no ato da {entrega ? "entrega" : "retirada"}. Escolha como vai pagar:</p>
           <div className="mb-5 grid grid-cols-3 gap-2">
             {PAGAMENTOS.map((p) => (
               <button
@@ -379,13 +475,18 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
             ))}
           </div>
 
-          <textarea className={`${campo} min-h-20 py-3`} placeholder="Observação (opcional)" value={obs} onChange={(e) => setObs(e.target.value)} maxLength={500} />
+          <textarea className={`${campo} min-h-20 py-3`} placeholder={editando ? "O que mudou? (opcional)" : "Observação (opcional)"} value={obs} onChange={(e) => setObs(e.target.value)} maxLength={500} />
 
           <section className="mt-5 space-y-1 rounded-2xl bg-white/[0.04] p-4 text-sm ring-1 ring-white/10">
             <Linha rotulo="Produtos" valor={formatarReais(subtotal)} />
             {desconto > 0 && <Linha rotulo="Desconto por volume" valor={`− ${formatarReais(desconto)}`} cor="text-emerald-300" />}
             {acrescimo > 0 && <Linha rotulo={`Cartão (+${cartaoPct}%)`} valor={formatarReais(acrescimo)} />}
-            {entrega && <Linha rotulo="Entrega" valor="confirmamos no WhatsApp" cor="text-white/55" />}
+            {entrega &&
+              (taxaEntrega > 0 ? (
+                <Linha rotulo={`Entrega${frete && frete !== "calculando" ? ` (${String(frete.km).replace(".", ",")} km)` : ""}`} valor={formatarReais(taxaEntrega)} />
+              ) : (
+                <Linha rotulo="Entrega" valor="confirmamos no WhatsApp" cor="text-white/55" />
+              ))}
             <div className="flex justify-between border-t border-white/10 pt-2 text-base font-extrabold">
               <span>Total estimado</span>
               <span className="tabular-nums text-amarelo">{formatarReais(total)}</span>
@@ -394,15 +495,15 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
 
           {erro && <p className="mt-4 rounded-xl bg-red-500/15 p-3 text-sm font-semibold text-red-200 ring-1 ring-red-500/30">{erro}</p>}
 
-          <div className="fixed inset-x-0 bottom-0 z-20 border-t border-white/10 bg-[#2a0725]/95 p-4 backdrop-blur">
+          <div className="fixed inset-x-0 bottom-0 z-20 border-t border-white/10 bg-[#2a0725]/95 p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] backdrop-blur">
             <button
               disabled={enviando || escolhidos.length === 0}
               className="mx-auto flex min-h-14 w-full max-w-2xl items-center justify-center rounded-2xl bg-gradient-to-br from-amarelo to-laranja text-lg font-extrabold text-roxo-escuro shadow-lg shadow-amarelo/20 disabled:opacity-50"
             >
-              {enviando ? "Enviando…" : `Fazer pedido · ${formatarReais(total)}`}
+              {enviando ? "Enviando…" : `${editando ? "Salvar alteração" : "Fazer pedido"} · ${formatarReais(total)}`}
             </button>
             <p className="mt-2 text-center text-xs text-white/45">
-              Atendimento {horario}. O pedido só vale depois da nossa confirmação.
+              Atendimento {horario}. Pagamento na entrega. O pedido só vale depois da nossa confirmação.
             </p>
           </div>
         </form>
@@ -420,13 +521,33 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
           Faça seu pedido <span className="text-amarelo">em 1 minuto</span>
         </h1>
         <p className="mt-1 text-sm text-white/65">Escolha os sabores, toque em pedir e acompanhe a entrega por aqui.</p>
+        <div className="mt-3 grid grid-cols-2 gap-2 text-xs font-semibold">
+          <span className="rounded-xl bg-white/[0.06] px-3 py-2 text-white/80 ring-1 ring-white/10">📅 Pedidos com 1 dia de antecedência</span>
+          <span className="rounded-xl bg-white/[0.06] px-3 py-2 text-white/80 ring-1 ring-white/10">💵 Pagamento no ato da entrega</span>
+        </div>
         {faixaDesconto && (
           <p className="mt-3 rounded-xl bg-emerald-400/10 px-3 py-2 text-sm font-semibold text-emerald-200 ring-1 ring-emerald-400/25">
             🎁 {faixaDesconto.nome}
           </p>
         )}
 
-        {meus.length > 0 && (
+        {editando && (
+          <div className="mt-4 rounded-2xl bg-amarelo/15 p-3 text-sm ring-1 ring-amarelo/40">
+            <b className="text-amarelo">✏️ Alterando o pedido nº {editando.numero}.</b> Mude as quantidades, tire ou ponha sabores e toque em
+            “Ver pedido” para salvar.{" "}
+            <Link href={`/pedir/p/${editando.codigo}`} className="font-bold underline">
+              Cancelar alteração
+            </Link>
+          </div>
+        )}
+
+        {!editando && (
+          <div className="mt-4">
+            <InstalarApp publico="cliente" compacto />
+          </div>
+        )}
+
+        {meus.length > 0 && !editando && (
           <div className="mt-4 flex gap-2 overflow-x-auto pb-1">
             {meus.map((m) => (
               <Link key={m.codigo} href={`/pedir/p/${m.codigo}`} className="shrink-0 rounded-full bg-white/[0.06] px-3 py-1.5 text-xs font-semibold text-white/80 ring-1 ring-white/15">
@@ -436,7 +557,7 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
           </div>
         )}
 
-        <div className="sticky top-[61px] z-10 -mx-4 mt-4 bg-[#3d0b36]/90 px-4 pb-3 pt-2 backdrop-blur">
+        <div className="sticky top-[calc(61px+env(safe-area-inset-top))] z-10 -mx-4 mt-4 bg-[#3d0b36]/90 px-4 pb-3 pt-2 backdrop-blur">
           <input
             type="search"
             value={busca}
@@ -488,7 +609,9 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
                       )}
                     </button>
                     <div className="p-2.5">
-                      <div className="truncate text-sm font-bold">{p.sabor}</div>
+                      <div className="line-clamp-2 min-h-[2.5rem] text-sm font-bold leading-tight" title={p.nome}>
+                        {p.sabor}
+                      </div>
                       <div className="mb-2 text-xs text-white/55">
                         {p.tamanho_litros ? `Caixa ${p.tamanho_litros} L · ` : ""}
                         <span className="font-bold text-white/90">{formatarReais(p.preco_centavos)}</span>
@@ -566,7 +689,7 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
       )}
 
       {escolhidos.length > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-white/10 bg-[#2a0725]/95 p-4 backdrop-blur">
+        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-white/10 bg-[#2a0725]/95 p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] backdrop-blur">
           <button
             onClick={irParaDados}
             className="mx-auto flex min-h-14 w-full max-w-2xl items-center justify-between rounded-2xl bg-gradient-to-br from-amarelo to-laranja px-5 text-roxo-escuro shadow-lg shadow-amarelo/20"

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import type { Perfil } from "@/lib/sessao";
+import AvisoPedidos from "./aviso-pedidos";
 
 // Molde escuro da StarTop em todas as telas do sistema: fundo roxo e, no computador, menu lateral.
 // A Sala de tráfego tem o próprio menu lateral (atalhos da página), então aqui ela só ganha o fundo.
@@ -34,7 +35,14 @@ function ativoDe(caminho: string, itens: ItemMenu[]) {
 export default function Casca({ perfil, children }: { perfil: Perfil; children: ReactNode }) {
   const caminho = usePathname();
   const fundo = "min-h-dvh bg-[radial-gradient(ellipse_at_top_right,#3a1450_0%,#1a0822_45%,#0e0513_100%)] text-white [color-scheme:dark]";
-  if (caminho.startsWith("/trafego")) return <div className={fundo}>{children}</div>;
+  const aviso = perfil !== "entregador" ? <AvisoPedidos /> : null;
+  if (caminho.startsWith("/trafego"))
+    return (
+      <div className={fundo}>
+        {children}
+        {aviso}
+      </div>
+    );
   const itens = MENU.filter((m) => !m.so || m.so.includes(perfil));
   const ativo = ativoDe(caminho, itens);
   return (
@@ -65,6 +73,7 @@ export default function Casca({ perfil, children }: { perfil: Perfil; children: 
         </aside>
         <div className="min-w-0 flex-1">{children}</div>
       </div>
+      {aviso}
     </div>
   );
 }

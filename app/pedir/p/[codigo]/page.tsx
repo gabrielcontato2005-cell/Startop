@@ -7,6 +7,7 @@ import { NOME_ETAPA, ehCodigo, linhaDoTempo } from "@/lib/regras/catalogo";
 import { formatarReais } from "@/lib/regras/dinheiro";
 import { formatarData, formatarDataHora } from "@/lib/regras/horario";
 import { linkWhatsapp } from "@/lib/regras/telefone";
+import InstalarApp from "@/components/instalar-app";
 import Atualizar from "./atualizar";
 
 // Acompanhamento do pedido pelo cliente, pelo link que ele recebe ao pedir. Só quem tem o código vê.
@@ -46,7 +47,7 @@ export default async function Acompanhar({ params }: PageProps<"/pedir/p/[codigo
   const confirmado = !["novo", "cancelado"].includes(p.status);
 
   return (
-    <main className="mx-auto max-w-md px-5 pb-16 pt-6">
+    <main className="mx-auto max-w-md px-5 pb-16 pt-[max(1.5rem,env(safe-area-inset-top))]">
       <Atualizar segundos={cancelado || p.status === "entregue" ? 0 : 30} />
       <div className="mb-6 flex items-center gap-3">
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -93,6 +94,7 @@ export default async function Acompanhar({ params }: PageProps<"/pedir/p/[codigo
       <section className="mb-5 rounded-2xl bg-white/[0.04] p-5 text-sm ring-1 ring-white/10">
         <div className="mb-3 text-white/60">
           {p.tipo === "entrega" ? "Entrega" : "Retirada"} em <b className="text-white">{formatarData(p.data_agendada)}</b> · {PAGAMENTO[p.forma_pagamento]}
+          {p.status_pagamento !== "pago" && <span> no ato da {p.tipo === "entrega" ? "entrega" : "retirada"}</span>}
         </div>
         <div className="space-y-1.5">
           {itens.map((i) => (
@@ -119,6 +121,19 @@ export default async function Acompanhar({ params }: PageProps<"/pedir/p/[codigo
         </div>
       </section>
 
+      {p.status === "novo" ? (
+        <Link
+          href={`/pedir?editar=${codigo}`}
+          className="mb-3 flex min-h-14 items-center justify-center rounded-2xl bg-gradient-to-br from-amarelo to-laranja text-lg font-extrabold text-roxo-escuro"
+        >
+          ✏️ Alterar pedido
+        </Link>
+      ) : (
+        !cancelado &&
+        p.status !== "entregue" && (
+          <p className="mb-3 text-center text-sm text-white/55">Pedido já confirmado. Para mudar alguma coisa, fale com a gente no WhatsApp.</p>
+        )
+      )}
       <a
         href={linkWhatsapp(whatsapp, `Olá! Quero falar sobre o pedido nº ${p.numero}.`)}
         target="_blank"
@@ -130,6 +145,9 @@ export default async function Acompanhar({ params }: PageProps<"/pedir/p/[codigo
       <Link href="/pedir" className="mt-3 flex min-h-12 items-center justify-center rounded-2xl bg-white/[0.06] font-bold ring-1 ring-white/15">
         Fazer novo pedido
       </Link>
+      <div className="mt-8">
+        <InstalarApp publico="cliente" />
+      </div>
     </main>
   );
 }

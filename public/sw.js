@@ -1,6 +1,6 @@
 // Service worker simples: guarda os arquivos estáticos para o app abrir rápido.
 // Páginas e dados sempre vêm da internet (pedido exige conexão no MVP).
-const CACHE = "startop-v1";
+const CACHE = "startop-v2";
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => {
@@ -22,4 +22,42 @@ self.addEventListener("fetch", (e) => {
       }),
     );
   }
+});
+
+// Pedido novo do catálogo: notificação no celular da equipe, mesmo com o app fechado.
+self.addEventListener("push", (e) => {
+  let d = {};
+  try {
+    d = e.data ? e.data.json() : {};
+  } catch {
+    d = { titulo: e.data ? e.data.text() : "StarTop" };
+  }
+  e.waitUntil(
+    self.registration.showNotification(d.titulo || "StarTop", {
+      body: d.corpo || "",
+      icon: "/icon-192.png",
+      badge: "/icon-192.png",
+      tag: d.tag || "startop",
+      renotify: true,
+      requireInteraction: true,
+      vibrate: [300, 150, 300, 150, 300],
+      data: { url: d.url || "/pedidos?filtro=novos" },
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const url = new URL(e.notification.data?.url || "/", self.location.origin).href;
+  e.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((abertas) => {
+      for (const c of abertas) {
+        if (c.url.startsWith(self.location.origin) && "focus" in c) {
+          c.navigate?.(url);
+          return c.focus();
+        }
+      }
+      return self.clients.openWindow(url);
+    }),
+  );
 });
