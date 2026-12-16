@@ -1,4 +1,6 @@
 import Link from "next/link";
+import AtivarApito from "@/components/ativar-apito";
+import InstalarApp from "@/components/instalar-app";
 import AoVivo from "@/components/ao-vivo";
 import { Alerta, Bloco, Delta, FaixaKpi, Kpi, STATUS_ESCURO, TopoCelular } from "@/components/painel";
 import { NOME_CLIENTE_SQL, STATUS } from "@/lib/dados";
@@ -93,6 +95,13 @@ export default async function Inicio() {
       <div className="px-4 pb-28 pt-4 lg:px-8 lg:pb-10 lg:pt-6">
         <TopoCelular />
         {cabecalho}
+        {u.perfil !== "entregador" && (
+          <div className="mb-5">
+            <InstalarApp publico="equipe">
+              <AtivarApito />
+            </InstalarApp>
+          </div>
+        )}
         <Bloco titulo="Entregas e retiradas de hoje" direita={separacao}>
           <ListaDoDia pedidos={pedidos} />
         </Bloco>
@@ -189,6 +198,11 @@ export default async function Inicio() {
         }
       />
       {cabecalho}
+      <div className="mb-5">
+        <InstalarApp publico="equipe">
+          <AtivarApito />
+        </InstalarApp>
+      </div>
 
       <FaixaKpi>
         <Kpi

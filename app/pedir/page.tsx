@@ -1,15 +1,45 @@
+import { redirect } from "next/navigation";
 import { lerCatalogo, lerConfig, lerRegras } from "@/lib/dados";
+import { consultar, consultarUm } from "@/lib/db";
 import { configAtacado } from "@/lib/leads-config";
-import { fotoDaCaixa } from "@/lib/regras/catalogo";
+import { ehCodigo, fotoDaCaixa } from "@/lib/regras/catalogo";
 import { hojeSP } from "@/lib/regras/horario";
-import Catalogo, { type ItemCatalogo } from "./catalogo";
+import Catalogo, { type Edicao, type ItemCatalogo } from "./catalogo";
 
 // Catálogo público: o cliente escolhe os sabores e faz o pedido, que entra no sistema como "novo".
 // Não exige login (ver proxy.ts) e só mostra nome e preço de venda: custo e estoque ficam no servidor.
 export const dynamic = "force-dynamic";
 
-export default async function Pedir() {
-  const [catalogo, regras, cfg] = await Promise.all([lerCatalogo(true), lerRegras(), lerConfig()]);
+/** /pedir?editar=<código>: o cliente corrige o pedido enquanto a equipe ainda não confirmou. */
+async function lerEdicao(codigo: string | undefined): Promise<Edicao | null> {
+  if (!codigo || !ehCodigo(codigo)) return null;
+  const p = await consultarUm<{ id: string; numero: number; status: string; loja: string; tipo: Edicao["tipo"]; pagamento: Edicao["pagamento"]; data: string }>(
+    `select p.id, p.numero, p.status, c.nome_loja as loja, p.tipo, p.forma_pagamento as pagamento, p.data_agendada::text as data
+       from pedidos p join clientes c on c.id = p.cliente_id where p.codigo_acompanhamento = $1 and p.canal = 'catalogo'`,
+    [codigo],
+  );
+  if (!p) return null;
+  if (p.status !== "novo") redirect(`/pedir/p/${codigo}`);
+  const itens = await consultar<{ produto_id: string; quantidade: number }>(`select produto_id, quantidade from itens_pedido where pedido_id = $1`, [p.id]);
+  return {
+    codigo,
+    numero: Number(p.numero),
+    loja: p.loja,
+    tipo: p.tipo,
+    pagamento: p.pagamento,
+    data: p.data,
+    itens: Object.fromEntries(itens.map((i) => [i.produto_id, Number(i.quantidade)])),
+  };
+}
+
+export default async function Pedir({ searchParams }: PageProps<"/pedir">) {
+  const { editar } = await searchParams;
+  const [catalogo, regras, cfg, editando] = await Promise.all([
+    lerCatalogo(true),
+    lerRegras(),
+    lerConfig(),
+    lerEdicao(typeof editar === "string" ? editar : undefined),
+  ]);
   // dentro de cada linha, os sabores com foto real aparecem primeiro
   const comFoto = (l: string, f: string | null) => `${l}|${f ? 0 : 1}`;
   const ordenado = [...catalogo].sort((a, b) =>
@@ -36,6 +66,7 @@ export default async function Pedir() {
       hoje={hojeSP()}
       whatsapp={cfg.fabrica_whatsapp ?? configAtacado.whatsapp}
       horario={`${cfg.horario_abertura} às ${cfg.horario_fechamento}`}
+      editando={editando}
     />
   );
 }

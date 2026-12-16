@@ -3,11 +3,14 @@
 import { createHash, randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
+import { after } from "next/server";
 import { z } from "zod";
 import { consultarUm, emTransacao } from "@/lib/db";
 import { lerCatalogo, lerConfig, lerRegras } from "@/lib/dados";
-import { gerarCodigo, mensagemPedidoCatalogo, origemDoPedidoCatalogo } from "@/lib/regras/catalogo";
+import { ehCodigo, gerarCodigo, mensagemPedidoCatalogo, origemDoPedidoCatalogo } from "@/lib/regras/catalogo";
+import { formatarReais } from "@/lib/regras/dinheiro";
 import { hojeSP, somarDias } from "@/lib/regras/horario";
+import { avisarEquipe } from "@/lib/push";
 import { lerOrigem } from "@/lib/regras/lead";
 import { calcularPedido } from "@/lib/regras/pedido";
 import { normalizarWhatsapp } from "@/lib/regras/telefone";
@@ -165,7 +168,7 @@ export async function enviarPedidoCatalogo(entrada: EntradaPedidoCatalogo): Prom
           ipHash,
         ],
       );
-      return { numero: Number(n.numero), calc };
+      return { id: p.id, numero: Number(n.numero), calc };
     });
 
     const base = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("host") ?? ""}`;
@@ -181,6 +184,14 @@ export async function enviarPedidoCatalogo(entrada: EntradaPedidoCatalogo): Prom
     });
     revalidatePath("/pedidos");
     revalidatePath("/");
+    const caixas = r.calc.total_caixas;
+    after(() =>
+      avisarEquipe(
+        `🛎️ Pedido novo nº ${r.numero}`,
+        `${d.loja} · ${caixas > 0 ? `${caixas} caixa${caixas === 1 ? "" : "s"} · ` : ""}${formatarReais(r.calc.total_centavos)}`,
+        `/pedidos/${r.id}`,
+      ),
+    );
     return { ok: true, codigo, numero: r.numero, mensagem };
   } catch (e) {
     if (e instanceof ErroDoCliente) return { ok: false, erro: e.message };
@@ -190,3 +201,120 @@ export async function enviarPedidoCatalogo(entrada: EntradaPedidoCatalogo): Prom
 }
 
 class ErroDoCliente extends Error {}
+
+const Alteracao = z.object({
+  codigo: z.string().max(20),
+  tipo: z.enum(["entrega", "retirada"]),
+  forma_pagamento: z.enum(["pix", "dinheiro", "cartao_credito"]),
+  data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Escolha o dia."),
+  observacoes: z.string().trim().max(500).optional().default(""),
+  itens: z.array(z.object({ produto_id: z.uuid(), quantidade: z.number().int().min(0).max(500) })).max(100),
+});
+
+export type EntradaAlteracao = z.input<typeof Alteracao>;
+
+/** Notas automáticas que são refeitas a cada alteração (as outras linhas da observação ficam). */
+const NOTA_REFEITA = /^(Abaixo do mínimo|Taxa de entrega a definir|✏️ Alterado pelo cliente|Obs\. na alteração)/;
+
+/**
+ * O cliente corrige o próprio pedido pelo link de acompanhamento. Só vale enquanto o pedido está "novo"
+ * (antes da equipe confirmar): depois disso, só pelo WhatsApp.
+ */
+export async function alterarPedidoCatalogo(entrada: EntradaAlteracao): Promise<ResultadoPedidoCatalogo> {
+  const v = Alteracao.safeParse(entrada);
+  if (!v.success) return { ok: false, erro: v.error.issues[0]?.message ?? "Confira os dados e tente de novo." };
+  const d = v.data;
+  if (!ehCodigo(d.codigo)) return { ok: false, erro: "Pedido não encontrado." };
+  const hoje = hojeSP();
+  if (d.data < hoje || d.data > somarDias(hoje, 30)) return { ok: false, erro: "Escolha um dia entre hoje e os próximos 30 dias." };
+
+  const [catalogo, regras, cfg] = await Promise.all([lerCatalogo(true), lerRegras(), lerConfig()]);
+  const produtos = new Map(catalogo.map((p) => [p.id, p]));
+  if (d.itens.some((i) => i.quantidade > 0 && !produtos.has(i.produto_id))) {
+    return { ok: false, erro: "Algum sabor saiu do catálogo. Atualize a página." };
+  }
+
+  try {
+    const r = await emTransacao(async (q) => {
+      const [p] = await q<{
+        id: string; numero: number; status: string; observacoes: string | null; cliente_id: string;
+        distancia_km: number | null; pedido_minimo_manual: number | null; nome_loja: string;
+      }>(
+        `select p.id, p.numero, p.status, p.observacoes, p.cliente_id, c.distancia_km, c.pedido_minimo_manual, c.nome_loja
+           from pedidos p join clientes c on c.id = p.cliente_id
+          where p.codigo_acompanhamento = $1 and p.canal = 'catalogo' for update of p`,
+        [d.codigo],
+      );
+      if (!p) throw new ErroDoCliente("Pedido não encontrado.");
+      if (p.status !== "novo") throw new ErroDoCliente("Este pedido já foi confirmado. Para mudar, fale com a gente no WhatsApp.");
+
+      const calc = calcularPedido(
+        {
+          itens: d.itens,
+          tipo: d.tipo,
+          forma_pagamento: d.forma_pagamento,
+          distancia_km: p.distancia_km,
+          pedido_minimo_manual: p.pedido_minimo_manual,
+          taxa_entrega_centavos: null,
+          hora_agendada: null,
+        },
+        produtos,
+        regras,
+        cfg,
+      );
+      if (calc.itens.length === 0) throw new ErroDoCliente("Deixe pelo menos um sabor. Para cancelar, fale no WhatsApp.");
+
+      const quando = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date());
+      const notas = [
+        ...(p.observacoes ?? "").split("\n").filter((l) => l && !NOTA_REFEITA.test(l)),
+        d.observacoes ? `Obs. na alteração: ${d.observacoes}` : "",
+        calc.abaixo_do_minimo ? `Abaixo do mínimo de ${calc.pedido_minimo} caixas para a distância.` : "",
+        p.distancia_km == null && d.tipo === "entrega" ? "Taxa de entrega a definir (cliente sem distância no cadastro)." : "",
+        `✏️ Alterado pelo cliente no catálogo em ${quando}.`,
+      ].filter(Boolean);
+
+      const pedido = {
+        cliente_id: p.cliente_id,
+        tipo: d.tipo,
+        data_agendada: d.data,
+        hora_agendada: null,
+        forma_pagamento: d.forma_pagamento,
+        observacoes: notas.join("\n").slice(0, 1000),
+        subtotal_centavos: calc.subtotal_centavos,
+        desconto_centavos: calc.desconto_centavos,
+        taxa_entrega_sugerida_centavos: calc.taxa_entrega_sugerida_centavos,
+        taxa_entrega_centavos: calc.taxa_entrega_centavos,
+        acrescimo_cartao_centavos: calc.acrescimo_cartao_centavos,
+        total_centavos: calc.total_centavos,
+        total_caixas: calc.total_caixas,
+        distancia_km_usada: d.tipo === "entrega" ? p.distancia_km : null,
+        pedido_minimo_usado: calc.pedido_minimo,
+        liberado_abaixo_minimo_por: null,
+      };
+      await q(`select salvar_pedido($1, $2, $3, false, false, null)`, [p.id, JSON.stringify(pedido), JSON.stringify(calc.itens)]);
+      await q(`update pedidos set alterado_pelo_cliente_em = now() where id = $1`, [p.id]);
+      return { id: p.id, numero: Number(p.numero), loja: p.nome_loja, calc };
+    });
+
+    const h = await headers();
+    const base = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("host") ?? ""}`;
+    const mensagem = mensagemPedidoCatalogo({
+      numero: r.numero,
+      loja: r.loja,
+      itens: r.calc.itens.map((i) => ({ nome: produtos.get(i.produto_id)!.nome, quantidade: i.quantidade })),
+      tipo: d.tipo,
+      data: d.data,
+      pagamento: d.forma_pagamento,
+      total_centavos: r.calc.total_centavos,
+      link: `${base}/pedir/p/${d.codigo}`,
+    }).replace(/^Olá! Acabei de fazer o pedido/, "Olá! Alterei o pedido");
+    revalidatePath("/pedidos");
+    revalidatePath("/");
+    after(() => avisarEquipe(`✏️ Cliente alterou o pedido nº ${r.numero}`, `${r.loja} · confira antes de confirmar`, `/pedidos/${r.id}`));
+    return { ok: true, codigo: d.codigo, numero: r.numero, mensagem };
+  } catch (e) {
+    if (e instanceof ErroDoCliente) return { ok: false, erro: e.message };
+    console.error(e);
+    return { ok: false, erro: "Não deu para salvar a alteração. Tente de novo ou chame no WhatsApp." };
+  }
+}
