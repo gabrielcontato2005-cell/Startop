@@ -127,6 +127,12 @@ const campo =
 export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, horario, enderecoLoja, editando = null }: Props) {
   const [tela, setTela] = useState<"catalogo" | "dados" | "pronto">("catalogo");
   const [aba, setAba] = useState<(typeof ABAS)[number]["id"]>("acai");
+  // açaí vem em caixa de 10 L e de 5 L: mostra um tamanho por vez para não misturar
+  // alterando: abre no tamanho dos itens do pedido
+  const [tamanho, setTamanho] = useState(() => {
+    const id = editando && Object.keys(editando.itens).find((k) => itens.find((i) => i.id === k)?.categoria === "acai");
+    return Number(itens.find((i) => i.id === id)?.tamanho_litros ?? 10);
+  });
   const [busca, setBusca] = useState("");
   const [qtd, setQtd] = useState<Record<string, number>>({});
   const [dados, setDados] = useState<Dados>(DADOS_VAZIOS);
@@ -188,13 +194,26 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
 
   const abasComItens = ABAS.filter((a) => itens.some((i) => i.categoria === a.id));
   const termo = sem(busca.trim());
-  const visiveis = useMemo(
-    () => (termo ? itens.filter((i) => sem(`${i.nome} ${i.linha}`).includes(termo)) : itens.filter((i) => i.categoria === aba)),
-    [itens, aba, termo],
+  const tamanhosDaAba = useMemo(
+    () => [...new Set(itens.filter((i) => i.categoria === aba && i.tamanho_litros).map((i) => Number(i.tamanho_litros)))].sort((a, b) => b - a),
+    [itens, aba],
   );
+  const separarTamanho = !termo && tamanhosDaAba.length > 1;
+  const tamanhoAtivo = tamanhosDaAba.includes(tamanho) ? tamanho : tamanhosDaAba[0];
+  const visiveis = useMemo(
+    () =>
+      termo
+        ? itens.filter((i) => sem(`${i.nome} ${i.linha}`).includes(termo))
+        : itens.filter((i) => i.categoria === aba && (!separarTamanho || Number(i.tamanho_litros) === tamanhoAtivo)),
+    [itens, aba, termo, separarTamanho, tamanhoAtivo],
+  );
+  // seções por linha e tamanho: "Açaí tradicional · caixa 10 L" nunca mistura com a de 5 L
   const porLinha = useMemo(() => {
     const m = new Map<string, ItemCatalogo[]>();
-    for (const i of visiveis) m.set(i.linha, [...(m.get(i.linha) ?? []), i]);
+    for (const i of [...visiveis].sort((a, b) => Number(b.tamanho_litros ?? 0) - Number(a.tamanho_litros ?? 0))) {
+      const chave = i.tamanho_litros ? `${i.linha} · caixa ${Number(i.tamanho_litros)} litros` : i.linha;
+      m.set(chave, [...(m.get(chave) ?? []), i]);
+    }
     return [...m];
   }, [visiveis]);
 
@@ -322,6 +341,11 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
           <Link href={`/pedir/p/${pronto.codigo}`} className="mt-3 flex min-h-14 items-center justify-center rounded-2xl bg-white/[0.06] px-4 text-lg font-bold ring-1 ring-white/15">
             Acompanhar meu pedido
           </Link>
+          {/* link comum (página inteira): o catálogo abre do zero já com os itens do pedido */}
+          <a href={`/pedir?editar=${pronto.codigo}`} className="mt-3 flex min-h-12 items-center justify-center rounded-2xl px-4 font-bold text-amarelo ring-1 ring-amarelo/40">
+            ✏️ Errou algo? Alterar pedido
+          </a>
+          <p className="mt-1 text-xs text-white/45">Dá para alterar até a equipe confirmar.</p>
           {pronto.alterado ? (
             <Link href="/pedir" className="mt-6 inline-block text-sm font-semibold text-amarelo">
               Fazer outro pedido
@@ -578,6 +602,19 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
               ))}
             </div>
           )}
+          {separarTamanho && (
+            <div className="mt-2 grid grid-cols-2 gap-1 rounded-2xl bg-black/25 p-1 ring-1 ring-white/10">
+              {tamanhosDaAba.map((t) => (
+                <button
+                  key={t}
+                  onClick={() => setTamanho(t)}
+                  className={`rounded-xl py-2 text-sm font-extrabold ${tamanhoAtivo === t ? "bg-white text-roxo-escuro" : "text-white/70"}`}
+                >
+                  📦 Caixa {t} litros
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {porLinha.length === 0 && <p className="py-10 text-center text-white/55">Nenhum sabor com esse nome.</p>}
@@ -596,6 +633,11 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
                         <img src={p.foto} alt={p.nome} loading="lazy" className="h-full w-full object-cover" />
                       ) : (
                         <span className="flex h-full items-center justify-center text-5xl">{p.linha.toLowerCase().includes("colher") ? "🥄" : "🥛"}</span>
+                      )}
+                      {p.tamanho_litros && (
+                        <span className="absolute bottom-2 right-2 rounded-lg bg-white px-2 py-0.5 text-sm font-black text-roxo-escuro shadow">
+                          {Number(p.tamanho_litros)} L
+                        </span>
                       )}
                       {p.video && (
                         <span className="absolute bottom-2 left-2 flex items-center gap-1 rounded-full bg-black/75 px-2.5 py-1 text-xs font-bold">

@@ -122,12 +122,13 @@ export default async function Acompanhar({ params }: PageProps<"/pedir/p/[codigo
       </section>
 
       {p.status === "novo" ? (
-        <Link
+        // link comum (página inteira), para o catálogo abrir do zero já no modo de alteração
+        <a
           href={`/pedir?editar=${codigo}`}
           className="mb-3 flex min-h-14 items-center justify-center rounded-2xl bg-gradient-to-br from-amarelo to-laranja text-lg font-extrabold text-roxo-escuro"
         >
           ✏️ Alterar pedido
-        </Link>
+        </a>
       ) : (
         !cancelado &&
         p.status !== "entregue" && (
