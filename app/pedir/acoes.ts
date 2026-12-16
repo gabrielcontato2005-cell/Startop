@@ -1,0 +1,192 @@
+"use server";
+
+import { createHash, randomBytes } from "node:crypto";
+import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
+import { z } from "zod";
+import { consultarUm, emTransacao } from "@/lib/db";
+import { lerCatalogo, lerConfig, lerRegras } from "@/lib/dados";
+import { gerarCodigo, mensagemPedidoCatalogo, origemDoPedidoCatalogo } from "@/lib/regras/catalogo";
+import { hojeSP, somarDias } from "@/lib/regras/horario";
+import { lerOrigem } from "@/lib/regras/lead";
+import { calcularPedido } from "@/lib/regras/pedido";
+import { normalizarWhatsapp } from "@/lib/regras/telefone";
+
+const Entrada = z.object({
+  whatsapp: z.string().trim().min(8, "Informe o WhatsApp com DDD.").max(30),
+  loja: z.string().trim().min(2, "Diga o nome da loja.").max(80),
+  responsavel: z.string().trim().max(80).optional().default(""),
+  cep: z.string().trim().max(12).optional().default(""),
+  logradouro: z.string().trim().max(120).optional().default(""),
+  numero: z.string().trim().max(20).optional().default(""),
+  bairro: z.string().trim().max(80).optional().default(""),
+  cidade: z.string().trim().max(80).optional().default(""),
+  uf: z.string().trim().max(2).optional().default(""),
+  tipo: z.enum(["entrega", "retirada"]),
+  forma_pagamento: z.enum(["pix", "dinheiro", "cartao_credito"]),
+  data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Escolha o dia."),
+  observacoes: z.string().trim().max(500).optional().default(""),
+  itens: z.array(z.object({ produto_id: z.uuid(), quantidade: z.number().int().min(0).max(500) })).max(100),
+  busca: z.string().max(2000).optional().default(""),
+  inicio: z.number().int().nonnegative(),
+  armadilha: z.string().optional().default(""),
+});
+
+export type EntradaPedidoCatalogo = z.input<typeof Entrada>;
+export type ResultadoPedidoCatalogo =
+  | { ok: true; codigo: string; numero: number; mensagem: string }
+  | { ok: false; erro: string };
+
+const MAX_POR_HORA = 6;
+
+/** Pedido feito pelo próprio cliente no catálogo. Entra como "novo": a equipe confere e confirma no sistema. */
+export async function enviarPedidoCatalogo(entrada: EntradaPedidoCatalogo): Promise<ResultadoPedidoCatalogo> {
+  const v = Entrada.safeParse(entrada);
+  if (!v.success) return { ok: false, erro: v.error.issues[0]?.message ?? "Confira os dados e tente de novo." };
+  const d = v.data;
+
+  const whatsapp = normalizarWhatsapp(d.whatsapp);
+  if (!whatsapp) return { ok: false, erro: "WhatsApp inválido. Use DDD + número, ex.: (21) 99999-8888." };
+  const hoje = hojeSP();
+  if (d.data < hoje || d.data > somarDias(hoje, 30)) return { ok: false, erro: "Escolha um dia entre hoje e os próximos 30 dias." };
+  if (d.tipo === "entrega" && (!d.logradouro || !d.numero || !d.bairro)) return { ok: false, erro: "Preencha o endereço da entrega." };
+
+  // robô: campo escondido preenchido ou pedido feito em menos de 5 segundos
+  if (d.armadilha || Date.now() - d.inicio < 5000) return { ok: false, erro: "Não deu para enviar agora. Tente de novo em instantes." };
+
+  const h = await headers();
+  const ip = h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip") || null;
+  const ipHash = ip ? createHash("sha256").update(`${process.env.LEADS_SAL ?? "apice"}:${ip}`).digest("hex") : null;
+  if (ipHash) {
+    const recentes = await consultarUm<{ n: number }>(
+      `select count(*)::int as n from pedidos where ip_hash = $1 and criado_em > now() - interval '1 hour'`,
+      [ipHash],
+    );
+    if ((recentes?.n ?? 0) >= MAX_POR_HORA) return { ok: false, erro: "Recebemos vários pedidos daqui. Chame a gente no WhatsApp." };
+  }
+
+  const [catalogo, regras, cfg] = await Promise.all([lerCatalogo(true), lerRegras(), lerConfig()]);
+  const produtos = new Map(catalogo.map((p) => [p.id, p]));
+  if (d.itens.some((i) => i.quantidade > 0 && !produtos.has(i.produto_id))) {
+    return { ok: false, erro: "Algum sabor saiu do catálogo. Atualize a página." };
+  }
+
+  const origem = lerOrigem(d.busca);
+  const codigo = gerarCodigo((n) => randomBytes(n));
+
+  try {
+    const r = await emTransacao(async (q) => {
+      // cliente pelo WhatsApp: quem já é cliente cai no cadastro dele; quem é novo ganha um cadastro
+      let [cliente] = await q<{ id: string; distancia_km: number | null; pedido_minimo_manual: number | null; nome_loja: string; ja_comprava: boolean }>(
+        `select c.id, c.distancia_km, c.pedido_minimo_manual, c.nome_loja,
+                exists (select 1 from pedidos p where p.cliente_id = c.id and p.status <> 'cancelado') as ja_comprava
+           from clientes c where c.whatsapp = $1 and not c.loja_propria and not c.consumidor_final for update`,
+        [whatsapp],
+      );
+      if (!cliente) {
+        [cliente] = await q(
+          `insert into clientes (nome_loja, responsavel, whatsapp, cep, logradouro, numero, bairro, cidade, uf, veio_do_catalogo, observacoes)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, true, 'Cadastro feito pelo próprio cliente no catálogo: confira o endereço e a distância.')
+           returning id, distancia_km, pedido_minimo_manual, nome_loja, false as ja_comprava`,
+          [
+            d.loja,
+            d.responsavel || null,
+            whatsapp,
+            d.cep.replace(/\D/g, "") || null,
+            d.logradouro || null,
+            d.numero || null,
+            d.bairro || null,
+            d.cidade || null,
+            d.uf.toUpperCase() || null,
+          ],
+        );
+      }
+
+      const calc = calcularPedido(
+        {
+          itens: d.itens,
+          tipo: d.tipo,
+          forma_pagamento: d.forma_pagamento,
+          distancia_km: cliente.distancia_km,
+          pedido_minimo_manual: cliente.pedido_minimo_manual,
+          taxa_entrega_centavos: null,
+          hora_agendada: null,
+        },
+        produtos,
+        regras,
+        cfg,
+      );
+      if (calc.itens.length === 0) throw new ErroDoCliente("Escolha pelo menos um sabor.");
+
+      // o que o cliente escreveu e não bate com o cadastro vai na observação, para a equipe conferir
+      const notas = [
+        d.observacoes,
+        cliente.nome_loja.toLowerCase() !== d.loja.toLowerCase() ? `Nome informado no catálogo: ${d.loja}` : "",
+        d.tipo === "entrega" && cliente.ja_comprava ? `Endereço informado: ${[d.logradouro, d.numero, d.bairro, d.cidade].filter(Boolean).join(", ")}` : "",
+        calc.abaixo_do_minimo ? `Abaixo do mínimo de ${calc.pedido_minimo} caixas para a distância.` : "",
+        cliente.distancia_km == null && d.tipo === "entrega" ? "Taxa de entrega a definir (cliente sem distância no cadastro)." : "",
+      ].filter(Boolean);
+
+      const pedido = {
+        cliente_id: cliente.id,
+        tipo: d.tipo,
+        data_agendada: d.data,
+        hora_agendada: null,
+        forma_pagamento: d.forma_pagamento,
+        observacoes: notas.join("\n").slice(0, 1000),
+        subtotal_centavos: calc.subtotal_centavos,
+        desconto_centavos: calc.desconto_centavos,
+        taxa_entrega_sugerida_centavos: calc.taxa_entrega_sugerida_centavos,
+        taxa_entrega_centavos: calc.taxa_entrega_centavos,
+        acrescimo_cartao_centavos: calc.acrescimo_cartao_centavos,
+        total_centavos: calc.total_centavos,
+        total_caixas: calc.total_caixas,
+        distancia_km_usada: d.tipo === "entrega" ? cliente.distancia_km : null,
+        pedido_minimo_usado: calc.pedido_minimo,
+        liberado_abaixo_minimo_por: null,
+      };
+      // sem confirmar: não mexe no estoque. A reserva acontece quando a equipe confirma.
+      const [p] = await q<{ id: string }>(`select salvar_pedido(null, $1, $2, false, false, null) as id`, [
+        JSON.stringify(pedido),
+        JSON.stringify(calc.itens),
+      ]);
+      const [n] = await q<{ numero: number }>(
+        `update pedidos set canal = 'catalogo', codigo_acompanhamento = $2, origem_venda = $3, utm_source = $4, utm_campaign = $5,
+                utm_content = $6, fbclid = $7, ip_hash = $8
+          where id = $1 returning numero`,
+        [
+          p.id,
+          codigo,
+          origemDoPedidoCatalogo(origem, cliente.ja_comprava),
+          origem.utm_source ?? null,
+          origem.utm_campaign ?? null,
+          origem.utm_content ?? null,
+          origem.fbclid ?? null,
+          ipHash,
+        ],
+      );
+      return { numero: Number(n.numero), calc };
+    });
+
+    const base = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("host") ?? ""}`;
+    const mensagem = mensagemPedidoCatalogo({
+      numero: r.numero,
+      loja: d.loja,
+      itens: r.calc.itens.map((i) => ({ nome: produtos.get(i.produto_id)!.nome, quantidade: i.quantidade })),
+      tipo: d.tipo,
+      data: d.data,
+      pagamento: d.forma_pagamento,
+      total_centavos: r.calc.total_centavos,
+      link: `${base}/pedir/p/${codigo}`,
+    });
+    revalidatePath("/pedidos");
+    revalidatePath("/");
+    return { ok: true, codigo, numero: r.numero, mensagem };
+  } catch (e) {
+    if (e instanceof ErroDoCliente) return { ok: false, erro: e.message };
+    console.error(e);
+    return { ok: false, erro: "Não deu para enviar agora. Tente de novo em instantes ou chame no WhatsApp." };
+  }
+}
+
+class ErroDoCliente extends Error {}

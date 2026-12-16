@@ -196,3 +196,12 @@ Organização do código:
 - `app/(app)`: telas. `components`: peças de interface.
 
 Valores em dinheiro são guardados em centavos e datas no fuso de São Paulo.
+
+## Catálogo de pedidos para clientes (`/pedir`)
+
+Link público para o cliente escolher os sabores, pedir e acompanhar a entrega (`/pedir/p/<código>`), sem login.
+O pedido entra no sistema como **Novo** (aba *Pedidos → A confirmar*), com o selo "Catálogo"; a equipe confere preço,
+taxa de entrega e estoque e confirma. Cliente novo ganha cadastro automático pelo WhatsApp. Pedido de cliente novo
+vindo de anúncio (UTM paga ou fbclid) entra com origem "tráfego". Em *Mais → Catálogo para clientes*: link para
+mandar e, para o dono, faturamento, ticket médio e lucro das vendas do catálogo. Antes de usar, rode
+`supabase/migrations/20261216000001_catalogo_pedidos.sql`.

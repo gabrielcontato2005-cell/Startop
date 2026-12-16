@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BotaoEnviar, Formulario } from "@/components/formulario";
@@ -21,7 +22,7 @@ type Pedido = {
   forma_pagamento: string; subtotal_centavos: number; desconto_centavos: number; taxa_entrega_sugerida_centavos: number;
   taxa_entrega_centavos: number; acrescimo_cartao_centavos: number; total_centavos: number; pago_centavos: number;
   custo_total_centavos: number; lucro_centavos: number; total_caixas: number; distancia_km_usada: number | null;
-  pedido_minimo_usado: number | null; a_preco_de_custo: boolean; avulsa: boolean; comprador_nome: string | null; origem_venda: OrigemVenda | null; liberado_por: string | null; observacoes: string | null; motivo_cancelamento: string | null;
+  pedido_minimo_usado: number | null; a_preco_de_custo: boolean; avulsa: boolean; comprador_nome: string | null; origem_venda: OrigemVenda | null; canal: string; codigo_acompanhamento: string | null; liberado_por: string | null; observacoes: string | null; motivo_cancelamento: string | null;
   criado_em: string; criado_por: string | null;
 };
 
@@ -69,6 +70,11 @@ export default async function DetalhePedido({ params }: PageProps<"/pedidos/[id]
   ]);
   if (!p) notFound();
 
+  const h = await headers();
+  const linkAcompanhar = p.codigo_acompanhamento
+    ? `${h.get("x-forwarded-proto") ?? "https"}://${h.get("host") ?? ""}/pedir/p/${p.codigo_acompanhamento}`
+    : null;
+
   const proximo = proximoStatus(p.status, p.tipo);
   const editavel = u.perfil !== "entregador" && ["novo", "confirmado", "separado"].includes(p.status);
   const podeAvancar = proximo && (u.perfil !== "entregador" || ["saiu_para_entrega", "entregue"].includes(proximo));
@@ -115,6 +121,7 @@ export default async function DetalhePedido({ params }: PageProps<"/pedidos/[id]
         <Etiqueta cor={STATUS[p.status].cor}>{STATUS[p.status].nome}</Etiqueta>
         {p.status !== "cancelado" && <Etiqueta cor={PAGAMENTO[p.status_pagamento].cor}>{PAGAMENTO[p.status_pagamento].nome}</Etiqueta>}
         {p.avulsa && <Etiqueta cor="bg-amarelo/30 text-white">Venda avulsa · consumidor</Etiqueta>}
+        {p.canal === "catalogo" && <Etiqueta cor="bg-amarelo/15 text-amarelo">Pedido feito pelo cliente no catálogo</Etiqueta>}
         {p.origem_venda && !p.avulsa && (
           <Etiqueta cor={p.origem_venda === "trafego" ? "bg-amarelo/15 text-amarelo" : "bg-white/10 text-white/70"}>{ORIGEM_VENDA[p.origem_venda].nome}</Etiqueta>
         )}
@@ -157,6 +164,16 @@ export default async function DetalhePedido({ params }: PageProps<"/pedidos/[id]
         <BotaoLink href={`/nota/${id}`} grande estilo="secundario">
           Imprimir nota
         </BotaoLink>
+        {linkAcompanhar && (
+          <a
+            href={linkWhatsapp(p.whatsapp, `Pedido nº ${p.numero}: acompanhe cada etapa até a entrega por aqui ${linkAcompanhar}`)}
+            target="_blank"
+            rel="noreferrer"
+            className="col-span-2 flex min-h-11 items-center justify-center rounded-xl bg-white/5 px-2 text-center text-sm font-semibold text-amarelo ring-1 ring-amarelo/30"
+          >
+            Mandar link de acompanhamento ao cliente
+          </a>
+        )}
       </div>
 
       <Secao titulo={`Itens · ${p.total_caixas} caixas`}>

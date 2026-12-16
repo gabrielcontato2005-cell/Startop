@@ -1,0 +1,595 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { configAtacado } from "@/lib/leads-config";
+import { formatarReais, percentualDe } from "@/lib/regras/dinheiro";
+import { embedInstagram } from "@/lib/regras/catalogo";
+import { formatarData, somarDias } from "@/lib/regras/horario";
+import { CAMPOS_ORIGEM } from "@/lib/regras/lead";
+import { calcularDescontos, type RegraDesconto } from "@/lib/regras/pedido";
+import { linkWhatsapp } from "@/lib/regras/telefone";
+import { enviarPedidoCatalogo } from "./acoes";
+
+export type ItemCatalogo = {
+  id: string;
+  sabor: string;
+  nome: string;
+  linha: string;
+  linha_id: string;
+  categoria: "acai" | "sorvete" | "outros";
+  tamanho_litros: number | null;
+  preco_centavos: number;
+  /** foto do sabor ou, sem ela, a foto da caixa da linha */
+  foto: string | null;
+  foto_propria: boolean;
+  video: string | null;
+};
+
+type Props = {
+  itens: ItemCatalogo[];
+  regras: (RegraDesconto & { nome: string })[];
+  cartaoPct: number;
+  hoje: string;
+  whatsapp: string;
+  horario: string;
+};
+
+type Fbq = (acao: string, evento: string, dados?: Record<string, unknown>) => void;
+const fbq: Fbq = (...args) => (window as unknown as { fbq?: Fbq }).fbq?.(...args);
+
+const CHAVE_ORIGEM = "startop_origem";
+const CHAVE_DADOS = "startop_cliente";
+const CHAVE_PEDIDOS = "startop_pedidos";
+const CHAVE_CARRINHO = "startop_carrinho";
+const VALIDADE_ORIGEM_MS = 30 * 24 * 3600 * 1000;
+
+/** Mesma origem do formulário do atacado: o anúncio que trouxe a pessoa vale por 30 dias. */
+function origemDaVisita(): string {
+  const atual = new URLSearchParams(window.location.search);
+  const temCampanha = CAMPOS_ORIGEM.some((c) => c !== "ref" && atual.get(c));
+  try {
+    if (temCampanha) {
+      localStorage.setItem(CHAVE_ORIGEM, JSON.stringify({ busca: atual.toString(), em: Date.now() }));
+      return atual.toString();
+    }
+    const salvo = JSON.parse(localStorage.getItem(CHAVE_ORIGEM) ?? "null") as { busca: string; em: number } | null;
+    if (salvo && Date.now() - salvo.em < VALIDADE_ORIGEM_MS) return salvo.busca;
+  } catch {
+    // sem localStorage: segue com o link atual
+  }
+  return atual.toString();
+}
+
+function ler<T>(chave: string, padrao: T): T {
+  try {
+    return (JSON.parse(localStorage.getItem(chave) ?? "null") as T) ?? padrao;
+  } catch {
+    return padrao;
+  }
+}
+
+function mascaraWhatsapp(v: string) {
+  const d = v.replace(/\D/g, "").slice(0, 11);
+  if (d.length <= 2) return d.length ? `(${d}` : "";
+  if (d.length <= 7) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
+  return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+}
+
+const sem = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+const ABAS = [
+  { id: "acai", nome: "Açaí", icone: "🫐" },
+  { id: "sorvete", nome: "Sorvete", icone: "🍨" },
+  { id: "outros", nome: "Outros", icone: "🥄" },
+] as const;
+
+const PAGAMENTOS = [
+  { id: "pix", nome: "Pix" },
+  { id: "dinheiro", nome: "Dinheiro" },
+  { id: "cartao_credito", nome: "Cartão" },
+] as const;
+
+type Dados = {
+  whatsapp: string;
+  loja: string;
+  responsavel: string;
+  cep: string;
+  logradouro: string;
+  numero: string;
+  bairro: string;
+  cidade: string;
+  uf: string;
+};
+
+const DADOS_VAZIOS: Dados = { whatsapp: "", loja: "", responsavel: "", cep: "", logradouro: "", numero: "", bairro: "", cidade: "", uf: "" };
+
+type PedidoSalvo = { codigo: string; numero: number; em: number };
+
+const campo =
+  "min-h-12 w-full rounded-xl border border-white/15 bg-white/[0.06] px-3.5 text-base text-white placeholder:text-white/35 outline-none focus:border-amarelo/70 focus:ring-2 focus:ring-amarelo/25";
+
+export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, horario }: Props) {
+  const [tela, setTela] = useState<"catalogo" | "dados" | "pronto">("catalogo");
+  const [aba, setAba] = useState<(typeof ABAS)[number]["id"]>("acai");
+  const [busca, setBusca] = useState("");
+  const [qtd, setQtd] = useState<Record<string, number>>({});
+  const [dados, setDados] = useState<Dados>(DADOS_VAZIOS);
+  const [tipo, setTipo] = useState<"entrega" | "retirada">("entrega");
+  const [pagamento, setPagamento] = useState<(typeof PAGAMENTOS)[number]["id"]>("pix");
+  const [data, setData] = useState(somarDias(hoje, 1));
+  const [obs, setObs] = useState("");
+  const [armadilha, setArmadilha] = useState("");
+  const [erro, setErro] = useState<string | null>(null);
+  const [aviso, setAviso] = useState("");
+  const [pronto, setPronto] = useState<{ codigo: string; numero: number; mensagem: string } | null>(null);
+  const [meus, setMeus] = useState<PedidoSalvo[]>([]);
+  const [aberto, setAberto] = useState<ItemCatalogo | null>(null);
+  const [enviando, iniciar] = useTransition();
+  const inicio = useRef(0);
+
+  // volta com o que a pessoa já tinha: dados da loja, carrinho e pedidos anteriores (só neste aparelho)
+  useEffect(() => {
+    inicio.current = Date.now();
+    origemDaVisita();
+    const salvos = ler<Partial<Dados>>(CHAVE_DADOS, {});
+    const carrinho = ler<Record<string, number>>(CHAVE_CARRINHO, {});
+    const validos = new Set(itens.map((i) => i.id));
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage só existe no navegador
+    setDados((d) => ({ ...d, ...salvos }));
+    setQtd(Object.fromEntries(Object.entries(carrinho).filter(([id, q]) => validos.has(id) && q > 0)));
+    setMeus(ler<PedidoSalvo[]>(CHAVE_PEDIDOS, []).slice(0, 5));
+  }, [itens]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CHAVE_CARRINHO, JSON.stringify(qtd));
+    } catch {}
+  }, [qtd]);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [tela]);
+
+  const abasComItens = ABAS.filter((a) => itens.some((i) => i.categoria === a.id));
+  const termo = sem(busca.trim());
+  const visiveis = useMemo(
+    () => (termo ? itens.filter((i) => sem(`${i.nome} ${i.linha}`).includes(termo)) : itens.filter((i) => i.categoria === aba)),
+    [itens, aba, termo],
+  );
+  const porLinha = useMemo(() => {
+    const m = new Map<string, ItemCatalogo[]>();
+    for (const i of visiveis) m.set(i.linha, [...(m.get(i.linha) ?? []), i]);
+    return [...m];
+  }, [visiveis]);
+
+  const produtos = useMemo(() => new Map(itens.map((i) => [i.id, i])), [itens]);
+  const escolhidos = itens.filter((i) => (qtd[i.id] ?? 0) > 0).map((i) => ({ produto_id: i.id, quantidade: qtd[i.id] }));
+  const descontos = calcularDescontos(escolhidos, produtos, regras);
+  const subtotal = escolhidos.reduce((s, i) => s + produtos.get(i.produto_id)!.preco_centavos * i.quantidade, 0);
+  const desconto = [...descontos.values()].reduce((s, v) => s + v, 0);
+  const acrescimo = pagamento === "cartao_credito" ? percentualDe(subtotal - desconto, cartaoPct) : 0;
+  const total = subtotal - desconto + acrescimo;
+  const caixas = escolhidos.reduce((s, i) => s + (produtos.get(i.produto_id)!.categoria === "outros" ? 0 : i.quantidade), 0);
+  const unidades = escolhidos.reduce((s, i) => s + i.quantidade, 0);
+
+  const mudar = (id: string, delta: number) => setQtd((q) => ({ ...q, [id]: Math.max(0, Math.min(500, (q[id] ?? 0) + delta)) }));
+  const muda = (k: keyof Dados) => (e: React.ChangeEvent<HTMLInputElement>) => setDados((d) => ({ ...d, [k]: e.target.value }));
+
+  async function buscarCep(valor: string) {
+    const cep = valor.replace(/\D/g, "");
+    if (cep.length !== 8) return;
+    setAviso("Buscando CEP…");
+    try {
+      const r = await fetch(`https://viacep.com.br/ws/${cep}/json/`);
+      const d = await r.json();
+      if (d.erro) setAviso("CEP não encontrado. Preencha o endereço.");
+      else {
+        setAviso("");
+        setDados((x) => ({ ...x, logradouro: d.logradouro || x.logradouro, bairro: d.bairro || x.bairro, cidade: d.localidade || x.cidade, uf: d.uf || x.uf }));
+      }
+    } catch {
+      setAviso("Não deu para buscar o CEP. Preencha o endereço.");
+    }
+  }
+
+  function irParaDados() {
+    setErro(null);
+    fbq("track", "InitiateCheckout", { value: total / 100, currency: "BRL", num_items: unidades });
+    setTela("dados");
+  }
+
+  function enviar(e: React.FormEvent) {
+    e.preventDefault();
+    setErro(null);
+    iniciar(async () => {
+      const r = await enviarPedidoCatalogo({
+        ...dados,
+        tipo,
+        forma_pagamento: pagamento,
+        data,
+        observacoes: obs,
+        itens: escolhidos,
+        busca: origemDaVisita(),
+        inicio: inicio.current,
+        armadilha,
+      });
+      if (!r.ok) {
+        setErro(r.erro);
+        return;
+      }
+      fbq("track", "Purchase", { value: total / 100, currency: "BRL", num_items: unidades });
+      const lista = [{ codigo: r.codigo, numero: r.numero, em: Date.now() }, ...ler<PedidoSalvo[]>(CHAVE_PEDIDOS, [])].slice(0, 20);
+      try {
+        localStorage.setItem(CHAVE_DADOS, JSON.stringify(dados));
+        localStorage.setItem(CHAVE_PEDIDOS, JSON.stringify(lista));
+        localStorage.removeItem(CHAVE_CARRINHO);
+      } catch {}
+      setMeus(lista.slice(0, 5));
+      setQtd({});
+      setPronto(r);
+      setTela("pronto");
+    });
+  }
+
+  const cabecalho = (
+    <header className="sticky top-0 z-20 border-b border-white/10 bg-[#2a0725]/85 backdrop-blur">
+      <div className="mx-auto flex max-w-2xl items-center gap-3 px-4 py-3">
+        {tela === "dados" ? (
+          <button onClick={() => setTela("catalogo")} className="-ml-2 rounded-full p-2 text-2xl leading-none text-white/70" aria-label="Voltar ao catálogo">
+            ‹
+          </button>
+        ) : null}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/atacado/logo-startop.png" alt="StarTop" className="h-9 w-auto" />
+        <div className="min-w-0 flex-1 leading-tight">
+          <div className="truncate text-sm font-extrabold">Catálogo</div>
+          <div className="truncate text-xs text-white/55">Entrega em 24h</div>
+        </div>
+        <a href={linkWhatsapp(whatsapp, "Olá! Vim pelo catálogo e tenho uma dúvida.")} target="_blank" rel="noreferrer" className="rounded-full bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-300 ring-1 ring-emerald-400/30">
+          WhatsApp
+        </a>
+      </div>
+    </header>
+  );
+
+  if (tela === "pronto" && pronto) {
+    return (
+      <div>
+        {cabecalho}
+        <main className="mx-auto max-w-md px-5 pb-16 pt-10 text-center">
+          <div className="mx-auto mb-5 flex h-20 w-20 items-center justify-center rounded-full bg-gradient-to-br from-amarelo to-laranja text-4xl text-roxo-escuro shadow-lg shadow-amarelo/25">✓</div>
+          <h1 className="text-2xl font-extrabold">Pedido nº {pronto.numero} recebido!</h1>
+          <p className="mt-2 text-white/70">
+            A equipe confere o estoque e confirma pelo WhatsApp. Você acompanha cada etapa até a entrega pelo link abaixo.
+          </p>
+          <a
+            href={linkWhatsapp(whatsapp, pronto.mensagem)}
+            target="_blank"
+            rel="noreferrer"
+            className="mt-7 flex min-h-14 items-center justify-center rounded-2xl bg-emerald-500 px-4 text-lg font-extrabold text-white shadow-lg shadow-emerald-900/40"
+          >
+            Avisar no WhatsApp
+          </a>
+          <Link href={`/pedir/p/${pronto.codigo}`} className="mt-3 flex min-h-14 items-center justify-center rounded-2xl bg-white/[0.06] px-4 text-lg font-bold ring-1 ring-white/15">
+            Acompanhar meu pedido
+          </Link>
+          <button onClick={() => setTela("catalogo")} className="mt-6 text-sm font-semibold text-amarelo">
+            Fazer outro pedido
+          </button>
+        </main>
+      </div>
+    );
+  }
+
+  if (tela === "dados") {
+    const entrega = tipo === "entrega";
+    return (
+      <div>
+        {cabecalho}
+        <form onSubmit={enviar} className="mx-auto max-w-2xl px-4 pb-40 pt-5">
+          <h1 className="text-2xl font-extrabold">Finalizar pedido</h1>
+          <p className="mb-5 text-sm text-white/60">
+            {unidades} {unidades === 1 ? "item" : "itens"} · {formatarReais(subtotal - desconto)}
+          </p>
+
+          <section className="mb-5 space-y-1.5 rounded-2xl bg-white/[0.04] p-4 ring-1 ring-white/10">
+            {escolhidos.map((i) => {
+              const p = produtos.get(i.produto_id)!;
+              return (
+                <div key={i.produto_id} className="flex items-center justify-between gap-3 text-sm">
+                  <span className="min-w-0 truncate">
+                    <b className="text-amarelo">{i.quantidade}×</b> {p.nome} <span className="text-white/45">· {p.linha}</span>
+                  </span>
+                  <span className="shrink-0 tabular-nums text-white/70">{formatarReais(p.preco_centavos * i.quantidade)}</span>
+                </div>
+              );
+            })}
+            <button type="button" onClick={() => setTela("catalogo")} className="pt-1 text-sm font-semibold text-amarelo">
+              Mudar sabores
+            </button>
+          </section>
+
+          <h2 className="mb-2 text-sm font-bold text-white/80">Sua loja</h2>
+          <div className="mb-5 grid gap-3">
+            <input className={campo} type="tel" inputMode="tel" autoComplete="tel" placeholder="WhatsApp com DDD *" required value={dados.whatsapp} onChange={(e) => setDados((d) => ({ ...d, whatsapp: mascaraWhatsapp(e.target.value) }))} />
+            <input className={campo} placeholder="Nome da loja *" required value={dados.loja} onChange={muda("loja")} autoComplete="organization" />
+            <input className={campo} placeholder="Seu nome" value={dados.responsavel} onChange={muda("responsavel")} autoComplete="name" />
+            <input className="hidden" tabIndex={-1} autoComplete="off" value={armadilha} onChange={(e) => setArmadilha(e.target.value)} aria-hidden />
+          </div>
+
+          <h2 className="mb-2 text-sm font-bold text-white/80">Como você quer receber?</h2>
+          <div className="mb-3 grid grid-cols-2 gap-2">
+            {(["entrega", "retirada"] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setTipo(t)}
+                className={`min-h-12 rounded-xl font-bold ring-1 ${tipo === t ? "bg-amarelo text-roxo-escuro ring-amarelo" : "bg-white/[0.05] text-white/80 ring-white/15"}`}
+              >
+                {t === "entrega" ? "🚚 Entrega" : "🏪 Retirar"}
+              </button>
+            ))}
+          </div>
+          {entrega && (
+            <div className="mb-5 grid grid-cols-6 gap-3">
+              <input className={`${campo} col-span-3`} inputMode="numeric" placeholder="CEP" value={dados.cep} onChange={muda("cep")} onBlur={(e) => buscarCep(e.target.value)} autoComplete="postal-code" />
+              <input className={`${campo} col-span-3`} placeholder="Bairro *" required value={dados.bairro} onChange={muda("bairro")} />
+              <input className={`${campo} col-span-4`} placeholder="Rua *" required value={dados.logradouro} onChange={muda("logradouro")} autoComplete="address-line1" />
+              <input className={`${campo} col-span-2`} placeholder="Nº *" required value={dados.numero} onChange={muda("numero")} />
+              <input className={`${campo} col-span-6`} placeholder="Cidade" value={dados.cidade} onChange={muda("cidade")} autoComplete="address-level2" />
+              {aviso && <p className="col-span-6 text-sm text-white/60">{aviso}</p>}
+            </div>
+          )}
+
+          <h2 className="mb-2 text-sm font-bold text-white/80">Para quando?</h2>
+          <div className="mb-5 grid grid-cols-3 gap-2">
+            {[hoje, somarDias(hoje, 1)].map((d, i) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => setData(d)}
+                className={`min-h-12 rounded-xl text-sm font-bold ring-1 ${data === d ? "bg-amarelo text-roxo-escuro ring-amarelo" : "bg-white/[0.05] text-white/80 ring-white/15"}`}
+              >
+                {i === 0 ? "Hoje" : "Amanhã"}
+              </button>
+            ))}
+            <input
+              type="date"
+              min={hoje}
+              max={somarDias(hoje, 30)}
+              value={data}
+              onChange={(e) => e.target.value && setData(e.target.value)}
+              className={`min-h-12 rounded-xl border-0 px-2 text-center text-sm font-bold ring-1 ${data > somarDias(hoje, 1) ? "bg-amarelo text-roxo-escuro ring-amarelo" : "bg-white/[0.05] text-white/80 ring-white/15"}`}
+              aria-label="Outro dia"
+            />
+          </div>
+
+          <h2 className="mb-2 text-sm font-bold text-white/80">Pagamento</h2>
+          <div className="mb-5 grid grid-cols-3 gap-2">
+            {PAGAMENTOS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setPagamento(p.id)}
+                className={`min-h-12 rounded-xl text-sm font-bold ring-1 ${pagamento === p.id ? "bg-amarelo text-roxo-escuro ring-amarelo" : "bg-white/[0.05] text-white/80 ring-white/15"}`}
+              >
+                {p.nome}
+              </button>
+            ))}
+          </div>
+
+          <textarea className={`${campo} min-h-20 py-3`} placeholder="Observação (opcional)" value={obs} onChange={(e) => setObs(e.target.value)} maxLength={500} />
+
+          <section className="mt-5 space-y-1 rounded-2xl bg-white/[0.04] p-4 text-sm ring-1 ring-white/10">
+            <Linha rotulo="Produtos" valor={formatarReais(subtotal)} />
+            {desconto > 0 && <Linha rotulo="Desconto por volume" valor={`− ${formatarReais(desconto)}`} cor="text-emerald-300" />}
+            {acrescimo > 0 && <Linha rotulo={`Cartão (+${cartaoPct}%)`} valor={formatarReais(acrescimo)} />}
+            {entrega && <Linha rotulo="Entrega" valor="confirmamos no WhatsApp" cor="text-white/55" />}
+            <div className="flex justify-between border-t border-white/10 pt-2 text-base font-extrabold">
+              <span>Total estimado</span>
+              <span className="tabular-nums text-amarelo">{formatarReais(total)}</span>
+            </div>
+          </section>
+
+          {erro && <p className="mt-4 rounded-xl bg-red-500/15 p-3 text-sm font-semibold text-red-200 ring-1 ring-red-500/30">{erro}</p>}
+
+          <div className="fixed inset-x-0 bottom-0 z-20 border-t border-white/10 bg-[#2a0725]/95 p-4 backdrop-blur">
+            <button
+              disabled={enviando || escolhidos.length === 0}
+              className="mx-auto flex min-h-14 w-full max-w-2xl items-center justify-center rounded-2xl bg-gradient-to-br from-amarelo to-laranja text-lg font-extrabold text-roxo-escuro shadow-lg shadow-amarelo/20 disabled:opacity-50"
+            >
+              {enviando ? "Enviando…" : `Fazer pedido · ${formatarReais(total)}`}
+            </button>
+            <p className="mt-2 text-center text-xs text-white/45">
+              Atendimento {horario}. O pedido só vale depois da nossa confirmação.
+            </p>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
+  const faixaDesconto = regras[0];
+
+  return (
+    <div>
+      {cabecalho}
+      <main className="mx-auto max-w-2xl px-4 pb-36 pt-4">
+        <h1 className="text-[1.65rem] font-extrabold leading-tight">
+          Faça seu pedido <span className="text-amarelo">em 1 minuto</span>
+        </h1>
+        <p className="mt-1 text-sm text-white/65">Escolha os sabores, toque em pedir e acompanhe a entrega por aqui.</p>
+        {faixaDesconto && (
+          <p className="mt-3 rounded-xl bg-emerald-400/10 px-3 py-2 text-sm font-semibold text-emerald-200 ring-1 ring-emerald-400/25">
+            🎁 {faixaDesconto.nome}
+          </p>
+        )}
+
+        {meus.length > 0 && (
+          <div className="mt-4 flex gap-2 overflow-x-auto pb-1">
+            {meus.map((m) => (
+              <Link key={m.codigo} href={`/pedir/p/${m.codigo}`} className="shrink-0 rounded-full bg-white/[0.06] px-3 py-1.5 text-xs font-semibold text-white/80 ring-1 ring-white/15">
+                📦 Pedido nº {m.numero} · {formatarData(new Date(m.em).toISOString().slice(0, 10)).slice(0, 5)}
+              </Link>
+            ))}
+          </div>
+        )}
+
+        <div className="sticky top-[61px] z-10 -mx-4 mt-4 bg-[#3d0b36]/90 px-4 pb-3 pt-2 backdrop-blur">
+          <input
+            type="search"
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            placeholder="🔍 Buscar sabor (ex.: banana, ninho)"
+            className={campo}
+          />
+          {!termo && (
+            <div className="mt-2 flex gap-2">
+              {abasComItens.map((a) => (
+                <button
+                  key={a.id}
+                  onClick={() => setAba(a.id)}
+                  className={`flex-1 rounded-full py-2 text-sm font-bold ring-1 ${aba === a.id ? "bg-amarelo text-roxo-escuro ring-amarelo" : "bg-white/[0.05] text-white/75 ring-white/15"}`}
+                >
+                  {a.icone} {a.nome}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {porLinha.length === 0 && <p className="py-10 text-center text-white/55">Nenhum sabor com esse nome.</p>}
+
+        {porLinha.map(([linha, lista]) => (
+          <section key={linha} className="mt-4">
+            <h2 className="mb-2 text-xs font-bold uppercase tracking-wider text-amarelo/90">{linha}</h2>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {lista.map((p) => {
+                const q = qtd[p.id] ?? 0;
+                return (
+                  <div key={p.id} className={`overflow-hidden rounded-2xl bg-white/[0.05] ring-1 ${q > 0 ? "ring-2 ring-amarelo" : "ring-white/10"}`}>
+                    <button type="button" onClick={() => setAberto(p)} className="relative block aspect-square w-full bg-black/30" aria-label={`Ver ${p.nome}`}>
+                      {p.foto ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={p.foto} alt={p.nome} loading="lazy" className="h-full w-full object-cover" />
+                      ) : (
+                        <span className="flex h-full items-center justify-center text-5xl">{p.linha.toLowerCase().includes("colher") ? "🥄" : "🥛"}</span>
+                      )}
+                      {p.video && (
+                        <span className="absolute bottom-2 left-2 flex items-center gap-1 rounded-full bg-black/75 px-2.5 py-1 text-xs font-bold">
+                          ▶ Vídeo
+                        </span>
+                      )}
+                      {q > 0 && (
+                        <span className="absolute right-2 top-2 flex h-8 min-w-8 items-center justify-center rounded-full bg-amarelo px-2 text-sm font-extrabold text-roxo-escuro shadow">
+                          {q}
+                        </span>
+                      )}
+                    </button>
+                    <div className="p-2.5">
+                      <div className="truncate text-sm font-bold">{p.sabor}</div>
+                      <div className="mb-2 text-xs text-white/55">
+                        {p.tamanho_litros ? `Caixa ${p.tamanho_litros} L · ` : ""}
+                        <span className="font-bold text-white/90">{formatarReais(p.preco_centavos)}</span>
+                      </div>
+                      {q === 0 ? (
+                        <button onClick={() => mudar(p.id, 1)} className="min-h-10 w-full rounded-xl bg-amarelo text-sm font-extrabold text-roxo-escuro" aria-label={`Adicionar ${p.nome}`}>
+                          + Pedir
+                        </button>
+                      ) : (
+                        <div className="flex items-center justify-between rounded-xl bg-white/[0.06] ring-1 ring-white/15">
+                          <button onClick={() => mudar(p.id, -1)} className="h-10 w-10 text-xl font-bold" aria-label={`Tirar ${p.nome}`}>
+                            −
+                          </button>
+                          <span className="font-extrabold tabular-nums">{q}</span>
+                          <button onClick={() => mudar(p.id, 1)} className="h-10 w-10 text-xl font-bold text-amarelo" aria-label={`Mais ${p.nome}`}>
+                            +
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        ))}
+
+        <p className="mt-8 text-center text-xs text-white/40">
+          {configAtacado.marca} · Distribuidora Costa Verde · preços de atacado
+        </p>
+      </main>
+
+      {aberto && (
+        <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/80 sm:items-center" onClick={() => setAberto(null)}>
+          <div className="max-h-dvh w-full max-w-md overflow-y-auto rounded-t-3xl bg-[#2a0725] pb-6 ring-1 ring-white/10 sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+            <div className="relative bg-black">
+              {embedInstagram(aberto.video) ? (
+                <iframe
+                  src={embedInstagram(aberto.video)!}
+                  title={`Vídeo ${aberto.sabor}`}
+                  className="h-[70dvh] w-full border-0 bg-white"
+                  allow="autoplay; encrypted-media; picture-in-picture"
+                  loading="lazy"
+                />
+              ) : aberto.video ? (
+                <video src={aberto.video} poster={aberto.foto ?? undefined} autoPlay muted loop playsInline controls className="max-h-[65dvh] w-full object-contain" />
+              ) : aberto.foto ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={aberto.foto} alt={aberto.nome} className="max-h-[65dvh] w-full object-contain" />
+              ) : null}
+              <button onClick={() => setAberto(null)} className="absolute right-3 top-3 h-10 w-10 rounded-full bg-black/70 text-xl" aria-label="Fechar">
+                ✕
+              </button>
+            </div>
+            <div className="px-5 pt-4">
+              <div className="text-xs font-bold uppercase tracking-wider text-amarelo/90">{aberto.linha}</div>
+              <div className="text-2xl font-extrabold">{aberto.sabor}</div>
+              <div className="mb-4 text-white/65">
+                {aberto.tamanho_litros ? `Caixa ${aberto.tamanho_litros} L · ` : ""}
+                <b className="text-white">{formatarReais(aberto.preco_centavos)}</b>
+              </div>
+              <div className="flex items-center gap-3">
+                <div className="flex items-center rounded-xl bg-white/[0.06] ring-1 ring-white/15">
+                  <button onClick={() => mudar(aberto.id, -1)} className="h-12 w-12 text-2xl font-bold" aria-label="Tirar uma">−</button>
+                  <span className="w-8 text-center text-lg font-extrabold tabular-nums">{qtd[aberto.id] ?? 0}</span>
+                  <button onClick={() => mudar(aberto.id, 1)} className="h-12 w-12 text-2xl font-bold text-amarelo" aria-label="Mais uma">+</button>
+                </div>
+                <button onClick={() => { if (!qtd[aberto.id]) mudar(aberto.id, 1); setAberto(null); }} className="min-h-12 flex-1 rounded-xl bg-amarelo font-extrabold text-roxo-escuro">
+                  {qtd[aberto.id] ? "Pronto" : "+ Pedir"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {escolhidos.length > 0 && (
+        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-white/10 bg-[#2a0725]/95 p-4 backdrop-blur">
+          <button
+            onClick={irParaDados}
+            className="mx-auto flex min-h-14 w-full max-w-2xl items-center justify-between rounded-2xl bg-gradient-to-br from-amarelo to-laranja px-5 text-roxo-escuro shadow-lg shadow-amarelo/20"
+          >
+            <span className="text-left leading-tight">
+              <span className="block text-sm font-extrabold">
+                {caixas > 0 ? `${caixas} ${caixas === 1 ? "caixa" : "caixas"}` : `${unidades} ${unidades === 1 ? "item" : "itens"}`}
+              </span>
+              {desconto > 0 && <span className="block whitespace-nowrap text-xs font-bold text-emerald-900">−{formatarReais(desconto)}</span>}
+            </span>
+            <span className="whitespace-nowrap text-lg font-extrabold">Ver pedido · {formatarReais(subtotal - desconto)} ›</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Linha({ rotulo, valor, cor = "" }: { rotulo: string; valor: string; cor?: string }) {
+  return (
+    <div className={`flex justify-between ${cor}`}>
+      <span>{rotulo}</span>
+      <span className="tabular-nums">{valor}</span>
+    </div>
+  );
+}
