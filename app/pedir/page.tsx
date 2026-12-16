@@ -60,6 +60,7 @@ export default async function Pedir({ searchParams }: PageProps<"/pedir">) {
   }));
   return (
     <Catalogo
+      key={editando?.codigo ?? "novo"}
       itens={itens}
       regras={regras.filter((r) => r.ativa).map(({ linha_ids, tamanho_litros, qtd_minima, tipo, valor, aplica_em, ativa, nome }) => ({ linha_ids, tamanho_litros, qtd_minima, tipo, valor, aplica_em, ativa, nome }))}
       cartaoPct={cfg.cartao_acrescimo_pct}
