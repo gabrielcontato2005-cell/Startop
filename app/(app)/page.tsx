@@ -224,7 +224,7 @@ export default async function Inicio() {
 
       <Bloco titulo="Para resolver hoje">
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-          <Alerta href="/pedidos" icone="🧾" titulo="Confirmar" numero={novos!.n} texto="Pedidos novos esperando confirmação" ouro={novos!.n > 0} />
+          <Alerta href="/pedidos?filtro=novos" icone="🧾" titulo="Confirmar" numero={novos!.n} texto="Pedidos novos esperando confirmação" ouro={novos!.n > 0} />
           <Alerta
             href="/pedidos?filtro=a_receber"
             icone="💸"

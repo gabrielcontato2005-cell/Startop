@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { ehCodigo, gerarCodigo, linhaDoTempo, mensagemPedidoCatalogo, origemDoPedidoCatalogo, veioDeAnuncio } from "@/lib/regras/catalogo";
+
+describe("catálogo do cliente", () => {
+  it("gera código de acompanhamento válido", () => {
+    const c = gerarCodigo((n) => Uint8Array.from({ length: n }, (_, i) => i * 37));
+    expect(c).toHaveLength(10);
+    expect(ehCodigo(c)).toBe(true);
+    expect(ehCodigo("../etc")).toBe(false);
+    expect(ehCodigo("ABCDEFGHJK")).toBe(false);
+  });
+
+  it("marca a origem da venda", () => {
+    expect(veioDeAnuncio({ fbclid: "x" })).toBe(true);
+    expect(veioDeAnuncio({ utm_source: "facebook", utm_medium: "paid" })).toBe(true);
+    expect(veioDeAnuncio({ utm_source: "instagram" })).toBe(false);
+    expect(origemDoPedidoCatalogo({ fbclid: "x" }, true)).toBe("recorrente");
+    expect(origemDoPedidoCatalogo({ fbclid: "x" }, false)).toBe("trafego");
+    expect(origemDoPedidoCatalogo({}, false)).toBeNull();
+  });
+
+  it("monta a linha do tempo da entrega e da retirada", () => {
+    expect(linhaDoTempo("novo", "entrega").atual).toBe(0);
+    expect(linhaDoTempo("saiu_para_entrega", "entrega").atual).toBe(3);
+    expect(linhaDoTempo("aguardando_retirada", "retirada").atual).toBe(3);
+    expect(linhaDoTempo("entregue", "retirada").atual).toBe(4);
+    expect(linhaDoTempo("cancelado", "entrega").atual).toBe(-1);
+  });
+
+  it("escreve a mensagem do WhatsApp", () => {
+    const m = mensagemPedidoCatalogo({
+      numero: 1300, loja: "Açaí da Praça", itens: [{ nome: "Banana 10 L", quantidade: 3 }], tipo: "entrega",
+      data: "2026-12-17", pagamento: "pix", total_centavos: 29400, link: "https://x/pedir/p/abc",
+    });
+    expect(m).toContain("pedido nº 1300");
+    expect(m).toContain("3x Banana 10 L");
+    expect(m).toContain("17/12/2026 · Pix");
+    expect(m).toContain("https://x/pedir/p/abc");
+  });
+});
