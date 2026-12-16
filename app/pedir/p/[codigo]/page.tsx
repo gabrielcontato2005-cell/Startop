@@ -94,6 +94,7 @@ export default async function Acompanhar({ params }: PageProps<"/pedir/p/[codigo
       <section className="mb-5 rounded-2xl bg-white/[0.04] p-5 text-sm ring-1 ring-white/10">
         <div className="mb-3 text-white/60">
           {p.tipo === "entrega" ? "Entrega" : "Retirada"} em <b className="text-white">{formatarData(p.data_agendada)}</b> · {PAGAMENTO[p.forma_pagamento]}
+          {p.status_pagamento !== "pago" && <span> no ato da {p.tipo === "entrega" ? "entrega" : "retirada"}</span>}
         </div>
         <div className="space-y-1.5">
           {itens.map((i) => (

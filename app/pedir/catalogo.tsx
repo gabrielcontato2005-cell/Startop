@@ -130,7 +130,8 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
   const [dados, setDados] = useState<Dados>(DADOS_VAZIOS);
   const [tipo, setTipo] = useState<"entrega" | "retirada">(editando?.tipo ?? "entrega");
   const [pagamento, setPagamento] = useState<(typeof PAGAMENTOS)[number]["id"]>(editando?.pagamento ?? "pix");
-  const [data, setData] = useState(editando ? (editando.data < hoje ? hoje : editando.data) : somarDias(hoje, 1));
+  // pedido com 1 dia de antecedência (alta demanda). Alterando, mantém o dia que já estava marcado.
+  const [data, setData] = useState(editando && editando.data >= hoje ? editando.data : somarDias(hoje, 1));
   const [obs, setObs] = useState("");
   const [armadilha, setArmadilha] = useState("");
   const [erro, setErro] = useState<string | null>(null);
@@ -387,30 +388,32 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
             </div>
           )}
 
-          <h2 className="mb-2 text-sm font-bold text-white/80">Para quando?</h2>
+          <h2 className="mb-1 text-sm font-bold text-white/80">Para quando?</h2>
+          <p className="mb-2 text-xs text-white/55">Pedidos com 1 dia de antecedência, por causa da alta demanda.</p>
           <div className="mb-5 grid grid-cols-3 gap-2">
-            {[hoje, somarDias(hoje, 1)].map((d, i) => (
+            {[somarDias(hoje, 1), somarDias(hoje, 2)].map((d, i) => (
               <button
                 key={d}
                 type="button"
                 onClick={() => setData(d)}
                 className={`min-h-12 rounded-xl text-sm font-bold ring-1 ${data === d ? "bg-amarelo text-roxo-escuro ring-amarelo" : "bg-white/[0.05] text-white/80 ring-white/15"}`}
               >
-                {i === 0 ? "Hoje" : "Amanhã"}
+                {i === 0 ? "Amanhã" : formatarData(d).slice(0, 5)}
               </button>
             ))}
             <input
               type="date"
-              min={hoje}
+              min={editando && editando.data < somarDias(hoje, 1) ? editando.data : somarDias(hoje, 1)}
               max={somarDias(hoje, 30)}
               value={data}
               onChange={(e) => e.target.value && setData(e.target.value)}
-              className={`min-h-12 rounded-xl border-0 px-2 text-center text-sm font-bold ring-1 ${data > somarDias(hoje, 1) ? "bg-amarelo text-roxo-escuro ring-amarelo" : "bg-white/[0.05] text-white/80 ring-white/15"}`}
+              className={`min-h-12 rounded-xl border-0 px-2 text-center text-sm font-bold ring-1 ${data > somarDias(hoje, 2) || data < somarDias(hoje, 1) ? "bg-amarelo text-roxo-escuro ring-amarelo" : "bg-white/[0.05] text-white/80 ring-white/15"}`}
               aria-label="Outro dia"
             />
           </div>
 
-          <h2 className="mb-2 text-sm font-bold text-white/80">Pagamento</h2>
+          <h2 className="mb-1 text-sm font-bold text-white/80">Pagamento</h2>
+          <p className="mb-2 text-xs text-white/55">💵 Pagamento no ato da {entrega ? "entrega" : "retirada"}. Escolha como vai pagar:</p>
           <div className="mb-5 grid grid-cols-3 gap-2">
             {PAGAMENTOS.map((p) => (
               <button
@@ -447,7 +450,7 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
               {enviando ? "Enviando…" : `${editando ? "Salvar alteração" : "Fazer pedido"} · ${formatarReais(total)}`}
             </button>
             <p className="mt-2 text-center text-xs text-white/45">
-              Atendimento {horario}. O pedido só vale depois da nossa confirmação.
+              Atendimento {horario}. Pagamento na entrega. O pedido só vale depois da nossa confirmação.
             </p>
           </div>
         </form>
@@ -465,6 +468,10 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
           Faça seu pedido <span className="text-amarelo">em 1 minuto</span>
         </h1>
         <p className="mt-1 text-sm text-white/65">Escolha os sabores, toque em pedir e acompanhe a entrega por aqui.</p>
+        <div className="mt-3 grid grid-cols-2 gap-2 text-xs font-semibold">
+          <span className="rounded-xl bg-white/[0.06] px-3 py-2 text-white/80 ring-1 ring-white/10">📅 Pedidos com 1 dia de antecedência</span>
+          <span className="rounded-xl bg-white/[0.06] px-3 py-2 text-white/80 ring-1 ring-white/10">💵 Pagamento no ato da entrega</span>
+        </div>
         {faixaDesconto && (
           <p className="mt-3 rounded-xl bg-emerald-400/10 px-3 py-2 text-sm font-semibold text-emerald-200 ring-1 ring-emerald-400/25">
             🎁 {faixaDesconto.nome}

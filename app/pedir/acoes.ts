@@ -51,7 +51,8 @@ export async function enviarPedidoCatalogo(entrada: EntradaPedidoCatalogo): Prom
   const whatsapp = normalizarWhatsapp(d.whatsapp);
   if (!whatsapp) return { ok: false, erro: "WhatsApp inválido. Use DDD + número, ex.: (21) 99999-8888." };
   const hoje = hojeSP();
-  if (d.data < hoje || d.data > somarDias(hoje, 30)) return { ok: false, erro: "Escolha um dia entre hoje e os próximos 30 dias." };
+  // alta demanda: pedido com pelo menos 1 dia de antecedência
+  if (d.data <= hoje || d.data > somarDias(hoje, 30)) return { ok: false, erro: "Os pedidos são com 1 dia de antecedência: escolha de amanhã em diante." };
   if (d.tipo === "entrega" && (!d.logradouro || !d.numero || !d.bairro)) return { ok: false, erro: "Preencha o endereço da entrega." };
 
   // robô: campo escondido preenchido ou pedido feito em menos de 5 segundos
@@ -226,7 +227,7 @@ export async function alterarPedidoCatalogo(entrada: EntradaAlteracao): Promise<
   const d = v.data;
   if (!ehCodigo(d.codigo)) return { ok: false, erro: "Pedido não encontrado." };
   const hoje = hojeSP();
-  if (d.data < hoje || d.data > somarDias(hoje, 30)) return { ok: false, erro: "Escolha um dia entre hoje e os próximos 30 dias." };
+  if (d.data < hoje || d.data > somarDias(hoje, 30)) return { ok: false, erro: "Escolha um dia nos próximos 30 dias." };
 
   const [catalogo, regras, cfg] = await Promise.all([lerCatalogo(true), lerRegras(), lerConfig()]);
   const produtos = new Map(catalogo.map((p) => [p.id, p]));
@@ -237,16 +238,18 @@ export async function alterarPedidoCatalogo(entrada: EntradaAlteracao): Promise<
   try {
     const r = await emTransacao(async (q) => {
       const [p] = await q<{
-        id: string; numero: number; status: string; observacoes: string | null; cliente_id: string;
+        id: string; numero: number; status: string; observacoes: string | null; data: string; cliente_id: string;
         distancia_km: number | null; pedido_minimo_manual: number | null; nome_loja: string;
       }>(
-        `select p.id, p.numero, p.status, p.observacoes, p.cliente_id, c.distancia_km, c.pedido_minimo_manual, c.nome_loja
+        `select p.id, p.numero, p.status, p.observacoes, p.data_agendada::text as data, p.cliente_id, c.distancia_km, c.pedido_minimo_manual, c.nome_loja
            from pedidos p join clientes c on c.id = p.cliente_id
           where p.codigo_acompanhamento = $1 and p.canal = 'catalogo' for update of p`,
         [d.codigo],
       );
       if (!p) throw new ErroDoCliente("Pedido não encontrado.");
       if (p.status !== "novo") throw new ErroDoCliente("Este pedido já foi confirmado. Para mudar, fale com a gente no WhatsApp.");
+      // trocar de dia só para amanhã em diante (manter o dia que já estava pode)
+      if (d.data !== p.data && d.data <= hoje) throw new ErroDoCliente("Os pedidos são com 1 dia de antecedência: escolha de amanhã em diante.");
 
       const calc = calcularPedido(
         {
