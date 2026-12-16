@@ -66,6 +66,7 @@ export default async function Pedir({ searchParams }: PageProps<"/pedir">) {
       hoje={hojeSP()}
       whatsapp={cfg.fabrica_whatsapp ?? configAtacado.whatsapp}
       horario={`${cfg.horario_abertura} às ${cfg.horario_fechamento}`}
+      enderecoLoja={cfg.fabrica_endereco}
       editando={editando}
     />
   );

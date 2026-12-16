@@ -11,6 +11,8 @@ import { ehCodigo, gerarCodigo, mensagemPedidoCatalogo, origemDoPedidoCatalogo }
 import { formatarReais } from "@/lib/regras/dinheiro";
 import { hojeSP, somarDias } from "@/lib/regras/horario";
 import { avisarEquipe } from "@/lib/push";
+import { distanciaAteCliente } from "@/lib/rota";
+import { foraDoRaio, pedidoMinimo, taxaEntregaSugerida } from "@/lib/regras/entrega";
 import { lerOrigem } from "@/lib/regras/lead";
 import { calcularPedido } from "@/lib/regras/pedido";
 import { normalizarWhatsapp } from "@/lib/regras/telefone";
@@ -77,6 +79,8 @@ export async function enviarPedidoCatalogo(entrada: EntradaPedidoCatalogo): Prom
 
   const origem = lerOrigem(d.busca);
   const codigo = gerarCodigo((n) => randomBytes(n));
+  // distância pela rua (Google Maps ou mapa gratuito): vale para cliente novo ou sem distância no cadastro
+  const kmCalculado = d.tipo === "entrega" ? await distanciaAteCliente(lojaDe(cfg), d) : null;
 
   try {
     const r = await emTransacao(async (q) => {
@@ -104,6 +108,10 @@ export async function enviarPedidoCatalogo(entrada: EntradaPedidoCatalogo): Prom
             d.uf.toUpperCase() || null,
           ],
         );
+      }
+      if (cliente.distancia_km == null && kmCalculado != null) {
+        await q(`update clientes set distancia_km = $2 where id = $1 and distancia_km is null`, [cliente.id, kmCalculado]);
+        cliente = { ...cliente, distancia_km: kmCalculado };
       }
 
       const calc = calcularPedido(
@@ -320,4 +328,29 @@ export async function alterarPedidoCatalogo(entrada: EntradaAlteracao): Promise<
     console.error(e);
     return { ok: false, erro: "Não deu para salvar a alteração. Tente de novo ou chame no WhatsApp." };
   }
+}
+
+function lojaDe(cfg: { fabrica_endereco: string; fabrica_cep: string | null; fabrica_lat: number | null; fabrica_lng: number | null }) {
+  return { endereco: cfg.fabrica_endereco, cep: cfg.fabrica_cep, lat: cfg.fabrica_lat, lng: cfg.fabrica_lng };
+}
+
+export type ResultadoEntrega = { km: number; taxa_centavos: number; minimo: number | null; fora_do_raio: boolean } | null;
+
+const EnderecoEntrega = z.object({
+  cep: z.string().max(12).default(""),
+  logradouro: z.string().max(120).default(""),
+  numero: z.string().max(20).default(""),
+  bairro: z.string().max(80).default(""),
+  cidade: z.string().max(80).default(""),
+  uf: z.string().max(2).default(""),
+});
+
+/** Prévia da entrega no catálogo: km pela rua, taxa e pedido mínimo para o endereço digitado. */
+export async function calcularEntrega(endereco: z.input<typeof EnderecoEntrega>): Promise<ResultadoEntrega> {
+  const v = EnderecoEntrega.safeParse(endereco);
+  if (!v.success || (!v.data.logradouro && !v.data.cep)) return null;
+  const cfg = await lerConfig();
+  const km = await distanciaAteCliente(lojaDe(cfg), v.data);
+  if (km == null) return null;
+  return { km, taxa_centavos: taxaEntregaSugerida(km, cfg), minimo: pedidoMinimo(km, cfg), fora_do_raio: foraDoRaio(km, cfg) };
 }

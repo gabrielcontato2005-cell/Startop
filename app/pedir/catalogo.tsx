@@ -10,7 +10,7 @@ import { CAMPOS_ORIGEM } from "@/lib/regras/lead";
 import { calcularDescontos, type RegraDesconto } from "@/lib/regras/pedido";
 import { linkWhatsapp } from "@/lib/regras/telefone";
 import InstalarApp from "@/components/instalar-app";
-import { alterarPedidoCatalogo, enviarPedidoCatalogo } from "./acoes";
+import { alterarPedidoCatalogo, calcularEntrega, enviarPedidoCatalogo, type ResultadoEntrega } from "./acoes";
 
 export type ItemCatalogo = {
   id: string;
@@ -34,6 +34,8 @@ type Props = {
   hoje: string;
   whatsapp: string;
   horario: string;
+  /** endereço da loja para retirada (Configurações) */
+  enderecoLoja: string;
   /** cliente corrigindo um pedido que ainda não foi confirmado (veio do link de acompanhamento) */
   editando?: Edicao | null;
 };
@@ -122,7 +124,7 @@ type PedidoSalvo = { codigo: string; numero: number; em: number };
 const campo =
   "min-h-12 w-full rounded-xl border border-white/15 bg-white/[0.06] px-3.5 text-base text-white placeholder:text-white/35 outline-none focus:border-amarelo/70 focus:ring-2 focus:ring-amarelo/25";
 
-export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, horario, editando = null }: Props) {
+export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, horario, enderecoLoja, editando = null }: Props) {
   const [tela, setTela] = useState<"catalogo" | "dados" | "pronto">("catalogo");
   const [aba, setAba] = useState<(typeof ABAS)[number]["id"]>("acai");
   const [busca, setBusca] = useState("");
@@ -140,6 +142,7 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
   const [meus, setMeus] = useState<PedidoSalvo[]>([]);
   const [aberto, setAberto] = useState<ItemCatalogo | null>(null);
   const [enviando, iniciar] = useTransition();
+  const [frete, setFrete] = useState<ResultadoEntrega | "calculando">(null);
   const inicio = useRef(0);
 
   // volta com o que a pessoa já tinha: dados da loja, carrinho e pedidos anteriores (só neste aparelho)
@@ -167,6 +170,22 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
     window.scrollTo({ top: 0 });
   }, [tela]);
 
+  // distância e taxa pela rua assim que o endereço está preenchido (espera a pessoa parar de digitar)
+  const { cep, logradouro, numero, bairro, cidade, uf } = dados;
+  useEffect(() => {
+    if (tela !== "dados" || tipo !== "entrega" || editando || !logradouro || !bairro) return;
+    let valido = true;
+    const t = setTimeout(async () => {
+      setFrete("calculando");
+      const r = await calcularEntrega({ cep, logradouro, numero, bairro, cidade, uf }).catch(() => null);
+      if (valido) setFrete(r);
+    }, 900);
+    return () => {
+      valido = false;
+      clearTimeout(t);
+    };
+  }, [tela, tipo, editando, cep, logradouro, numero, bairro, cidade, uf]);
+
   const abasComItens = ABAS.filter((a) => itens.some((i) => i.categoria === a.id));
   const termo = sem(busca.trim());
   const visiveis = useMemo(
@@ -185,7 +204,8 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
   const subtotal = escolhidos.reduce((s, i) => s + produtos.get(i.produto_id)!.preco_centavos * i.quantidade, 0);
   const desconto = [...descontos.values()].reduce((s, v) => s + v, 0);
   const acrescimo = pagamento === "cartao_credito" ? percentualDe(subtotal - desconto, cartaoPct) : 0;
-  const total = subtotal - desconto + acrescimo;
+  const taxaEntrega = tipo === "entrega" && frete && frete !== "calculando" ? frete.taxa_centavos : 0;
+  const total = subtotal - desconto + acrescimo + taxaEntrega;
   const caixas = escolhidos.reduce((s, i) => s + (produtos.get(i.produto_id)!.categoria === "outros" ? 0 : i.quantidade), 0);
   const unidades = escolhidos.reduce((s, i) => s + i.quantidade, 0);
 
@@ -368,6 +388,21 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
               </button>
             ))}
           </div>
+          {!entrega && (
+            <div className="mb-5 rounded-xl bg-white/[0.04] p-3 text-sm ring-1 ring-white/10">
+              <div className="font-bold">📍 Retire na loja StarTop</div>
+              <div className="text-white/70">{enderecoLoja}</div>
+              <div className="mt-1 text-xs text-white/50">Horário {horario}, no dia que você escolher abaixo.</div>
+              <a
+                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`StarTop ${enderecoLoja}`)}`}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-2 inline-block font-bold text-amarelo"
+              >
+                Abrir no Google Maps ›
+              </a>
+            </div>
+          )}
           {entrega && editando && (
             <p className="mb-5 rounded-xl bg-white/[0.04] p-3 text-sm text-white/65 ring-1 ring-white/10">
               Entregamos no endereço do seu cadastro ({editando.loja}). Mudou de endereço?{" "}
@@ -385,6 +420,19 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
               <input className={`${campo} col-span-2`} placeholder="Nº *" required value={dados.numero} onChange={muda("numero")} />
               <input className={`${campo} col-span-6`} placeholder="Cidade" value={dados.cidade} onChange={muda("cidade")} autoComplete="address-level2" />
               {aviso && <p className="col-span-6 text-sm text-white/60">{aviso}</p>}
+              {frete === "calculando" && <p className="col-span-6 text-sm text-white/60">Calculando a distância pelo mapa…</p>}
+              {frete && frete !== "calculando" && (
+                <p className="col-span-6 rounded-xl bg-white/[0.04] p-3 text-sm ring-1 ring-white/10">
+                  🚚 <b>{String(frete.km).replace(".", ",")} km</b> da loja até você
+                  {frete.taxa_centavos > 0 ? <> · entrega <b>{formatarReais(frete.taxa_centavos)}</b></> : null}
+                  {frete.minimo != null && caixas < frete.minimo && (
+                    <span className="mt-1 block text-amber-200">
+                      Para essa distância o pedido mínimo é {frete.minimo} caixas (você tem {caixas}). A equipe confirma no WhatsApp.
+                    </span>
+                  )}
+                  {frete.fora_do_raio && <span className="mt-1 block text-amber-200">Fora da nossa área de entrega: a equipe confirma no WhatsApp.</span>}
+                </p>
+              )}
             </div>
           )}
 
@@ -433,7 +481,12 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
             <Linha rotulo="Produtos" valor={formatarReais(subtotal)} />
             {desconto > 0 && <Linha rotulo="Desconto por volume" valor={`− ${formatarReais(desconto)}`} cor="text-emerald-300" />}
             {acrescimo > 0 && <Linha rotulo={`Cartão (+${cartaoPct}%)`} valor={formatarReais(acrescimo)} />}
-            {entrega && <Linha rotulo="Entrega" valor="confirmamos no WhatsApp" cor="text-white/55" />}
+            {entrega &&
+              (taxaEntrega > 0 ? (
+                <Linha rotulo={`Entrega${frete && frete !== "calculando" ? ` (${String(frete.km).replace(".", ",")} km)` : ""}`} valor={formatarReais(taxaEntrega)} />
+              ) : (
+                <Linha rotulo="Entrega" valor="confirmamos no WhatsApp" cor="text-white/55" />
+              ))}
             <div className="flex justify-between border-t border-white/10 pt-2 text-base font-extrabold">
               <span>Total estimado</span>
               <span className="tabular-nums text-amarelo">{formatarReais(total)}</span>
