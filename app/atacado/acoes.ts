@@ -7,6 +7,7 @@ import { z } from "zod";
 import { consultar, consultarUm } from "@/lib/db";
 import { configAtacado } from "@/lib/leads-config";
 import { enviarEventosMeta } from "@/lib/meta-capi";
+import { avisarEquipe } from "@/lib/push";
 import { canalDaOrigem, fbcDoFbclid, lerOrigem } from "@/lib/regras/lead";
 import {
   faltandoAtacado,
@@ -118,6 +119,17 @@ export async function enviarLeadAtacado(entrada: EntradaLeadAtacado): Promise<Re
   }
 
   await consultar(`update leads_atacado_funil set concluiu = true where evento_id = $1`, [d.eventoId]).catch(() => {});
+
+  // avisa no celular do dono na hora: o lead esfria rápido, e o morno foi prometido "em até 1 dia útil"
+  const emoji = { quente: "🔥", morno: "🌤️", frio: "❄️" }[q.temperatura];
+  after(() =>
+    avisarEquipe(
+      `${emoji} Lead ${q.temperatura} do atacado: ${d.nome}`,
+      [d.cidade, instagram, `nota ${q.pontuacao}`, canalDaOrigem(origem) === "anuncio" ? "veio do anúncio" : null].filter(Boolean).join(" · "),
+      "/leads-atacado",
+      `lead-${d.eventoId}`,
+    ),
+  );
 
   const capi = capiStartop();
   if (capi.pixel && capi.token) {
