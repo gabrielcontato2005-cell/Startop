@@ -3,6 +3,7 @@
 import { useActionState, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { Aviso, Botao, classeCampo } from "@/components/ui";
+import { formatarReais } from "@/lib/regras/dinheiro";
 import { mudarStatus } from "./acoes";
 
 function Enviar({ children, estilo = "primario", grande }: { children: React.ReactNode; estilo?: "primario" | "perigo" | "destaque" | "secundario"; grande?: boolean }) {
@@ -15,14 +16,30 @@ function Enviar({ children, estilo = "primario", grande }: { children: React.Rea
 }
 
 /** Botão de avançar etapa (usado na lista e no detalhe). */
-export function BotaoAvancar({ id, status, rotulo, grande, forcavel }: { id: string; status: string; rotulo: string; grande?: boolean; forcavel?: boolean }) {
+export function BotaoAvancar({ id, status, rotulo, grande, forcavel, perguntarFiado, desconto = 0 }: {
+  id: string; status: string; rotulo: string; grande?: boolean; forcavel?: boolean;
+  /** pedido "novo" de loja cliente: na confirmação a equipe marca se é fiado (sem desconto) */
+  perguntarFiado?: boolean;
+  desconto?: number;
+}) {
   const [estado, acao] = useActionState(mudarStatus, null);
   const [forcar, setForcar] = useState(false);
+  const [fiado, setFiado] = useState(false);
   return (
     <form action={acao} className="space-y-2">
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="status" value={status} />
       {forcar && <input type="hidden" name="forcar" value="sim" />}
+      {fiado && <input type="hidden" name="fiado" value="sim" />}
+      {perguntarFiado && status === "confirmado" && (
+        <label className={`flex items-start gap-2 rounded-xl px-3 py-2 text-sm ring-1 ${fiado ? "bg-orange-500/15 text-orange-200 ring-orange-400/40" : "bg-white/[0.04] text-white/75 ring-white/10"}`}>
+          <input type="checkbox" checked={fiado} onChange={(e) => setFiado(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0" />
+          <span>
+            <b>Fiado</b> (paga depois, até 7 dias): sem desconto
+            {desconto > 0 && <> · o total sobe {formatarReais(desconto)}</>}
+          </span>
+        </label>
+      )}
       {estado?.erro && (
         <Aviso tipo="erro">
           {estado.erro}

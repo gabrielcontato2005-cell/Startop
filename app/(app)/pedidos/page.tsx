@@ -28,9 +28,11 @@ export default async function Pedidos({ searchParams }: PageProps<"/pedidos">) {
   const pedidos = await consultar<{
     id: string; numero: number; nome_loja: string; bairro: string | null; tipo: string; data_agendada: string; hora_agendada: string | null;
     status: string; status_pagamento: string; total_caixas: number; total_centavos: number; pago_centavos: number; canal: string;
+    fiado: boolean; desconto_centavos: number; especial: boolean;
   }>(
     `select p.id, p.numero, ${NOME_CLIENTE_SQL} as nome_loja, c.bairro, p.tipo, p.data_agendada, to_char(p.hora_agendada, 'HH24:MI') as hora_agendada,
-            p.status, p.status_pagamento, p.total_caixas, p.total_centavos, p.pago_centavos, p.canal
+            p.status, p.status_pagamento, p.total_caixas, p.total_centavos, p.pago_centavos, p.canal,
+            p.fiado, p.desconto_centavos, (c.loja_propria or c.consumidor_final) as especial
        from pedidos p join clientes c on c.id = p.cliente_id
       where case $2
               when 'a_receber' then p.status not in ('novo', 'cancelado') and p.status_pagamento <> 'pago'
@@ -99,12 +101,17 @@ export default async function Pedidos({ searchParams }: PageProps<"/pedidos">) {
                   <div className="mt-1 flex gap-1">
                     <Etiqueta cor={STATUS[p.status].cor}>{STATUS[p.status].nome}</Etiqueta>
                     {p.canal === "catalogo" && <Etiqueta cor="bg-amarelo/15 text-amarelo">Catálogo</Etiqueta>}
+                    {p.fiado && <Etiqueta cor="bg-orange-500/15 text-orange-300">Fiado</Etiqueta>}
                     {p.status !== "cancelado" && <Etiqueta cor={PAGAMENTO[p.status_pagamento].cor}>{PAGAMENTO[p.status_pagamento].nome}</Etiqueta>}
                   </div>
                 </Link>
                 {pode && filtro !== "a_receber" && (
                   <div className="border-t border-white/5 px-4 py-2">
-                    <BotaoAvancar id={p.id} status={prox!} rotulo={`${ROTULO_AVANCAR[prox!]} →`} />
+                    <BotaoAvancar
+                      id={p.id} status={prox!} rotulo={`${ROTULO_AVANCAR[prox!]} →`}
+                      perguntarFiado={u.perfil !== "entregador" && p.status === "novo" && !p.especial}
+                      desconto={Number(p.desconto_centavos)}
+                    />
                   </div>
                 )}
               </Cartao>
