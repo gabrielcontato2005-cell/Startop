@@ -196,10 +196,10 @@ export default function FormularioAtacado() {
           </p>
           <ul className="mt-6 space-y-3 text-white/85">
             <li className="flex gap-3">
-              <span className="text-amarelo">✓</span> Fábrica própria: 10 sabores de açaí e 29 de sorvete, mais cremoso, mais saboroso.
+              <span className="text-amarelo">✓</span> Linha StarTop completa: 10 sabores de açaí e 29 de sorvete, mais cremoso, mais saboroso.
             </li>
             <li className="flex gap-3">
-              <span className="text-amarelo">✓</span> Frota própria: pediu hoje, chega em até 24 horas em todo o estado do Rio.
+              <span className="text-amarelo">✓</span> Frota própria: pediu hoje, chega em até 24 horas de Itaguaí a Angra dos Reis.
             </li>
             <li className="flex gap-3">
               <span className="text-amarelo">✓</span> Quer provar antes? A equipe leva a degustação até a sua loja.
