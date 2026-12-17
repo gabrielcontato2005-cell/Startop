@@ -22,7 +22,7 @@ type Pedido = {
   forma_pagamento: string; subtotal_centavos: number; desconto_centavos: number; taxa_entrega_sugerida_centavos: number;
   taxa_entrega_centavos: number; acrescimo_cartao_centavos: number; total_centavos: number; pago_centavos: number;
   custo_total_centavos: number; lucro_centavos: number; total_caixas: number; distancia_km_usada: number | null;
-  pedido_minimo_usado: number | null; a_preco_de_custo: boolean; avulsa: boolean; comprador_nome: string | null; origem_venda: OrigemVenda | null; canal: string; codigo_acompanhamento: string | null; alterado_pelo_cliente_em: string | null; liberado_por: string | null; observacoes: string | null; motivo_cancelamento: string | null;
+  pedido_minimo_usado: number | null; a_preco_de_custo: boolean; avulsa: boolean; comprador_nome: string | null; origem_venda: OrigemVenda | null; canal: string; codigo_acompanhamento: string | null; alterado_pelo_cliente_em: string | null; fiado: boolean; liberado_por: string | null; observacoes: string | null; motivo_cancelamento: string | null;
   criado_em: string; criado_por: string | null;
 };
 
@@ -128,6 +128,7 @@ export default async function DetalhePedido({ params }: PageProps<"/pedidos/[id]
         {p.origem_venda && !p.avulsa && (
           <Etiqueta cor={p.origem_venda === "trafego" ? "bg-amarelo/15 text-amarelo" : "bg-white/10 text-white/70"}>{ORIGEM_VENDA[p.origem_venda].nome}</Etiqueta>
         )}
+        {p.fiado && <Etiqueta cor="bg-orange-500/15 text-orange-300">Fiado · sem desconto</Etiqueta>}
         {p.a_preco_de_custo && <Etiqueta cor="bg-violet-500/20 text-violet-300">Loja própria · preço de custo</Etiqueta>}
         {p.liberado_por && <Etiqueta cor="bg-amarelo/15 text-amarelo">Abaixo do mínimo, liberado por {p.liberado_por}</Etiqueta>}
       </div>
@@ -152,7 +153,11 @@ export default async function DetalhePedido({ params }: PageProps<"/pedidos/[id]
 
       {podeAvancar && (
         <div className="mb-3">
-          <BotaoAvancar id={id} status={proximo!} rotulo={ROTULO_AVANCAR[proximo!]} grande forcavel={dono} />
+          <BotaoAvancar
+            id={id} status={proximo!} rotulo={ROTULO_AVANCAR[proximo!]} grande forcavel={dono}
+            perguntarFiado={u.perfil !== "entregador" && p.status === "novo" && !p.avulsa && !p.a_preco_de_custo}
+            desconto={Number(p.desconto_centavos)}
+          />
         </div>
       )}
       <div className="mb-5 grid grid-cols-2 gap-3">

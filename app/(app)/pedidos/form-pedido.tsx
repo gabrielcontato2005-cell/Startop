@@ -25,6 +25,7 @@ export type PedidoInicial = {
   comprador_nome?: string | null;
   comprador_telefone?: string | null;
   origem_venda?: OrigemVenda | null;
+  fiado?: boolean;
   itens: { produto_id: string; quantidade: number }[];
 };
 
@@ -72,6 +73,7 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
   const [compradorTel, setCompradorTel] = useState(formatarWhatsapp(inicial?.comprador_telefone));
   const [liberar, setLiberar] = useState(inicial?.liberado ?? false);
   const [forcar, setForcar] = useState(false);
+  const [fiado, setFiado] = useState(inicial?.fiado ?? false);
   const [origem, setOrigem] = useState<OrigemVenda | null>(inicial?.origem_venda ?? null);
   const [erro, setErro] = useState<{ texto: string; semEstoque?: boolean } | null>(null);
   const [enviando, iniciar] = useTransition();
@@ -116,7 +118,8 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
       hora_agendada: hora || null,
     },
     precos,
-    especial?.regras ?? regras,
+    // fiado (paga depois) não leva desconto de volume
+    especial?.regras ?? (fiado ? [] : regras),
     config,
   );
 
@@ -179,6 +182,7 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
         comprador_nome: compradorNome,
         comprador_telefone: compradorTel,
         origem_venda: avulso ? "avulsa" : origem,
+        fiado: !especial && fiado,
       });
       if (r.ok) router.push(`/pedidos/${r.id}`);
       else setErro({ texto: r.erro, semEstoque: r.semEstoque });
@@ -491,6 +495,12 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
             </button>
           ))}
         </div>
+        {!especial && (
+          <label className={`mt-3 flex items-start gap-2 rounded-xl px-3 py-2 text-sm ring-1 ${fiado ? "bg-orange-500/15 text-orange-200 ring-orange-400/40" : "bg-white/[0.04] text-white/75 ring-white/10"}`}>
+            <input type="checkbox" checked={fiado} onChange={(e) => setFiado(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0" />
+            <span><b>Fiado</b> (paga depois, até 7 dias): sem desconto de volume</span>
+          </label>
+        )}
         <textarea value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Observações (opcional)" rows={2} className={`${classeCampo} mt-3 py-2`} />
       </Secao>
 

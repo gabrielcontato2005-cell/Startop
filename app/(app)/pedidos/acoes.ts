@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import type { EstadoAcao } from "@/components/formulario";
 import { consultar, consultarUm, ehEstoqueInsuficiente, emTransacao, mensagemDoBanco } from "@/lib/db";
 import { ehUuid, lerCatalogo, lerConfig, lerRegras } from "@/lib/dados";
-import { lerReais } from "@/lib/regras/dinheiro";
+import { lerReais, percentualDe } from "@/lib/regras/dinheiro";
 import { ORIGENS_VENDA, calcularPedido, precoConsumidor, precoDeCusto, type FormaPagamento, type OrigemVenda, type RegraDesconto, type TipoPedido } from "@/lib/regras/pedido";
 import { normalizarWhatsapp } from "@/lib/regras/telefone";
 import { exigirEquipe, exigirUsuario } from "@/lib/sessao";
@@ -29,6 +29,8 @@ export type EnvioPedido = {
   comprador_telefone?: string;
   /** de onde veio a venda; obrigatório no pedido novo (venda avulsa é sempre "avulsa") */
   origem_venda?: OrigemVenda | null;
+  /** fiado: paga depois (até 7 dias), sem desconto de volume. Ausente na edição = mantém o que estava */
+  fiado?: boolean;
 };
 
 export type RespostaPedido = { ok: true; id: string } | { ok: false; erro: string; semEstoque?: boolean };
@@ -65,6 +67,9 @@ export async function salvarPedido(envio: EnvioPedido): Promise<RespostaPedido> 
     lerConfig(),
   ]);
   if (!cliente) return { ok: false, erro: "Cliente não encontrado." };
+  const fiadoAntes = envio.id ? (await consultarUm<{ fiado: boolean }>(`select fiado from pedidos where id = $1`, [envio.id]))?.fiado : false;
+  // fiado só vale para loja cliente: loja própria e venda avulsa têm preço próprio
+  const fiado = !cliente.loja_propria && !cliente.consumidor_final && (envio.fiado ?? fiadoAntes ?? false);
 
   if (cliente.loja_propria && !dono) return { ok: false, erro: "Pedido da loja própria só o dono faz." };
 
@@ -93,6 +98,8 @@ export async function salvarPedido(envio: EnvioPedido): Promise<RespostaPedido> 
     regrasUsadas = consumidor.regras;
     minimoManual = consumidor.pedido_minimo_manual;
   }
+  // fiado não leva desconto de volume
+  if (fiado) regrasUsadas = [];
 
   const calc = calcularPedido(
     {
@@ -150,9 +157,9 @@ export async function salvarPedido(envio: EnvioPedido): Promise<RespostaPedido> 
       ]);
       // na edição sem marca (pedido antigo) a origem fica como estava
       await q(
-        `update pedidos set comprador_nome = $2, comprador_telefone = $3, origem_venda = coalesce($4, origem_venda)
-          where id = $1 and (comprador_nome, comprador_telefone, origem_venda) is distinct from ($2::text, $3::text, coalesce($4, origem_venda))`,
-        [r.id, compradorNome, compradorTelefone, origem],
+        `update pedidos set comprador_nome = $2, comprador_telefone = $3, origem_venda = coalesce($4, origem_venda), fiado = $5
+          where id = $1 and (comprador_nome, comprador_telefone, origem_venda, fiado) is distinct from ($2::text, $3::text, coalesce($4, origem_venda), $5::boolean)`,
+        [r.id, compradorNome, compradorTelefone, origem, fiado],
       );
       return r.id;
     });
@@ -198,8 +205,12 @@ export async function mudarStatus(_: EstadoAcao, dados: FormData): Promise<Estad
   // entregador só marca entregue
   if (u.perfil === "entregador" && !["saiu_para_entrega", "entregue"].includes(status)) return { erro: "Sem permissão." };
   if (status === "cancelado" && !motivo) return { erro: "Escreva o motivo do cancelamento." };
+  const fiado = status === "confirmado" && u.perfil !== "entregador" && dados.get("fiado") === "sim";
   try {
-    await consultar(`select mudar_status_pedido($1, $2, $3, $4, $5)`, [id, status, u.id, motivo || null, forcar]);
+    await emTransacao(async (q) => {
+      if (fiado) await marcarFiado(q, id);
+      await q(`select mudar_status_pedido($1, $2, $3, $4, $5)`, [id, status, u.id, motivo || null, forcar]);
+    });
   } catch (e) {
     return { erro: mensagemDoBanco(e) };
   }
@@ -208,6 +219,26 @@ export async function mudarStatus(_: EstadoAcao, dados: FormData): Promise<Estad
   revalidatePath("/separacao");
   revalidatePath("/");
   return null;
+}
+
+type Consulta = <T = Record<string, unknown>>(sql: string, params?: unknown[]) => Promise<T[]>;
+
+/** Marca o pedido como fiado e tira o desconto de volume (itens e totais), antes de confirmar. */
+async function marcarFiado(q: Consulta, id: string) {
+  const [p] = await q<{ status: string; forma_pagamento: string; subtotal_centavos: number; taxa_entrega_centavos: number; loja_propria: boolean; consumidor_final: boolean }>(
+    `select p.status, p.forma_pagamento, p.subtotal_centavos, p.taxa_entrega_centavos, c.loja_propria, c.consumidor_final
+       from pedidos p join clientes c on c.id = p.cliente_id where p.id = $1 for update of p`,
+    [id],
+  );
+  if (!p || p.status !== "novo" || p.loja_propria || p.consumidor_final) return;
+  const cfg = await lerConfig();
+  const base = Number(p.subtotal_centavos) + Number(p.taxa_entrega_centavos);
+  const acrescimo = p.forma_pagamento === "cartao_credito" ? percentualDe(base, cfg.cartao_acrescimo_pct) : 0;
+  await q(`update itens_pedido set total_centavos = total_centavos + desconto_centavos, desconto_centavos = 0 where pedido_id = $1 and desconto_centavos <> 0`, [id]);
+  await q(
+    `update pedidos set fiado = true, desconto_centavos = 0, acrescimo_cartao_centavos = $2, total_centavos = $3 where id = $1`,
+    [id, acrescimo, base + acrescimo],
+  );
 }
 
 export async function registrarPagamento(_: EstadoAcao, dados: FormData): Promise<EstadoAcao> {
