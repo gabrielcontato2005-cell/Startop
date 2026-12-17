@@ -449,9 +449,10 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
                 <p className="col-span-6 rounded-xl bg-white/[0.04] p-3 text-sm ring-1 ring-white/10">
                   🚚 <b>{String(frete.km).replace(".", ",")} km</b> da loja até você
                   {frete.taxa_centavos > 0 ? <> · entrega <b>{formatarReais(frete.taxa_centavos)}</b></> : null}
-                  {frete.minimo != null && caixas < frete.minimo && (
-                    <span className="mt-1 block text-amber-200">
-                      Para essa distância o pedido mínimo é {frete.minimo} caixas (você tem {caixas}). A equipe confirma no WhatsApp.
+                  {frete.minimo != null && (
+                    <span className={`mt-1 block ${caixas < frete.minimo ? "text-amber-200" : "text-white/70"}`}>
+                      📦 Pedido mínimo para essa distância: <b>{frete.minimo} {frete.minimo === 1 ? "caixa" : "caixas"}</b>
+                      {caixas < frete.minimo ? ` (você tem ${caixas}). A equipe confirma no WhatsApp.` : " ✓"}
                     </span>
                   )}
                   {frete.fora_do_raio && <span className="mt-1 block text-amber-200">Fora da nossa área de entrega: a equipe confirma no WhatsApp.</span>}
