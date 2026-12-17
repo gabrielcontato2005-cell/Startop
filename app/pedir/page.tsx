@@ -42,7 +42,10 @@ export default async function Pedir({ searchParams }: PageProps<"/pedir">) {
   ]);
   // dentro de cada linha, os sabores com foto real aparecem primeiro
   const comFoto = (l: string, f: string | null) => `${l}|${f ? 0 : 1}`;
-  const ordenado = [...catalogo].sort((a, b) =>
+  // leite em pó e colheres saíram do catálogo do cliente (pedido do gabriel, 17/12); continuam no sistema.
+  // Só aparecem se o pedido que o cliente está alterando já tiver algum deles.
+  const doCliente = catalogo.filter((p) => p.categoria !== "outros" || (editando?.itens[p.id] ?? 0) > 0);
+  const ordenado = [...doCliente].sort((a, b) =>
     a.linha === b.linha ? comFoto(a.linha, a.foto_url).localeCompare(comFoto(b.linha, b.foto_url)) : 0,
   );
   const itens: ItemCatalogo[] = ordenado.map((p) => ({
