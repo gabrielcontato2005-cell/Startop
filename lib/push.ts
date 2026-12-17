@@ -21,7 +21,7 @@ export async function chavesPush(): Promise<Chaves | null> {
  * Manda notificação para o celular de quem é dono ou atendente e ligou o aviso de pedidos.
  * Nunca derruba o pedido: qualquer erro aqui só vai para o log.
  */
-export async function avisarEquipe(titulo: string, corpo: string, url: string) {
+export async function avisarEquipe(titulo: string, corpo: string, url: string, tag = "pedido-catalogo") {
   try {
     const k = await chavesPush();
     if (!k) return;
@@ -29,7 +29,7 @@ export async function avisarEquipe(titulo: string, corpo: string, url: string) {
       `select i.id, i.endpoint, i.p256dh, i.auth from push_inscricoes i join usuarios u on u.id = i.usuario_id
         where u.ativo and u.perfil in ('dono', 'atendente')`,
     );
-    const dados = JSON.stringify({ titulo, corpo, url, tag: "pedido-catalogo" });
+    const dados = JSON.stringify({ titulo, corpo, url, tag });
     await Promise.all(
       inscricoes.map(async (i) => {
         try {
