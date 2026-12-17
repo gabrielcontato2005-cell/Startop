@@ -339,7 +339,7 @@ export default function FormularioAtacado() {
               maxLength={80}
               autoComplete="address-level2"
               onChange={(e) => setContato((c) => ({ ...c, cidade: e.target.value }))}
-              placeholder="Ex.: Centro, Nilópolis"
+              placeholder="Ex.: Centro, Itaguaí"
               className="mt-1 w-full border-b-2 border-white/20 bg-transparent py-3 text-xl outline-none placeholder:text-white/30 focus:border-amarelo"
             />
           </label>
