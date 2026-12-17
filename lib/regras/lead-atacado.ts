@@ -25,7 +25,7 @@ export type RespostasAtacado = Partial<Record<CampoAtacado, string | string[]>>;
 const temOuVaiTerLoja = (r: RespostasAtacado) => r.loja !== "sem_loja";
 
 // Mesmas perguntas do formulário de referência que o gabriel mandou (2026-12-13), reescritas para vender:
-// cada título fala do ganho do lojista e cada ajuda traz uma prova da StarTop (fábrica própria, frota, degustação).
+// cada título fala do ganho do lojista e cada ajuda traz uma prova da StarTop (distribuidora na região, frota, degustação).
 export const PERGUNTAS_ATACADO: PerguntaAtacado[] = [
   {
     id: "loja",
@@ -44,7 +44,7 @@ export const PERGUNTAS_ATACADO: PerguntaAtacado[] = [
     id: "freezer",
     imagem: "/atacado/freezer.jpg",
     titulo: "Você tem freezer para guardar os produtos?",
-    ajuda: "Açaí e sorvete chegam congelados no caminhão da fábrica, prontos para ir direto pro freezer.",
+    ajuda: "Açaí e sorvete chegam congelados no caminhão da distribuidora, prontos para ir direto pro freezer.",
     mostrar: temOuVaiTerLoja,
     opcoes: [
       { valor: "sim", rotulo: "Sim, tenho freezer", pontos: 10 },
@@ -83,7 +83,7 @@ export const PERGUNTAS_ATACADO: PerguntaAtacado[] = [
     imagem: "/atacado/compra.jpg",
     formato: "quadrada",
     titulo: "De quem você compra hoje?",
-    ajuda: "Com a StarTop você compra direto da fábrica, sem atravessador.",
+    ajuda: "Com a StarTop Costa Verde você compra direto da distribuidora, sem atravessador.",
     opcoes: [
       { valor: "fixo", rotulo: "Tenho um fornecedor fixo", pontos: 5 },
       { valor: "distribuidor", rotulo: "Compro de um distribuidor", pontos: 8 },
@@ -150,7 +150,7 @@ export function faltandoAtacado(r: RespostasAtacado): CampoAtacado[] {
 }
 
 export type TemperaturaAtacado = "quente" | "morno" | "frio";
-/** whatsapp: fala agora com o vendedor; contato: a equipe chama; catalogo: recebe a tabela e segue a fábrica. */
+/** whatsapp: fala agora com o vendedor; contato: a equipe chama; catalogo: recebe a tabela e segue a distribuidora. */
 export type RotaAtacado = "whatsapp" | "contato" | "catalogo";
 
 export type QualificacaoAtacado = { pontuacao: number; temperatura: TemperaturaAtacado; rota: RotaAtacado; motivo: string };

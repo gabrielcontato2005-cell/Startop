@@ -3,8 +3,8 @@ import Script from "next/script";
 import { configAtacado } from "@/lib/leads-config";
 
 export const metadata: Metadata = {
-  title: { absolute: `${configAtacado.marca} · Atacado de açaí e sorvete direto da fábrica` },
-  description: "Caixas de açaí e baldes de sorvete direto da fábrica, com entrega em todo o RJ. Responda em 1 minuto e receba sua condição de atacado.",
+  title: { absolute: `${configAtacado.marca} · Atacado de açaí e sorvete na Costa Verde` },
+  description: "Caixas de açaí e baldes de sorvete direto da distribuidora StarTop Costa Verde, com entrega de Itaguaí a Angra dos Reis. Responda em 1 minuto e receba sua condição de atacado.",
   robots: { index: true, follow: true },
   manifest: null,
   appleWebApp: false,
