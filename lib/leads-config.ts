@@ -22,7 +22,8 @@ export const configAtacado = {
   marca: "StarTop Açaí",
   /** WhatsApp da venda de caixas, passado pelo gabriel em 2026-12-13. */
   whatsapp: limpar(process.env.NEXT_PUBLIC_STARTOP_WHATSAPP)?.replace(/\D/g, "") ?? "5521966513432",
-  instagram: limpar(process.env.NEXT_PUBLIC_STARTOP_INSTAGRAM) ?? "https://www.instagram.com/startopfabioofc/",
+  /** Instagram da distribuidora StarTop Costa Verde (a do gabriel); @startopfabioofc é da fábrica, outro dono. */
+  instagram: limpar(process.env.NEXT_PUBLIC_STARTOP_INSTAGRAM) ?? "https://www.instagram.com/distribuidora_startopcostav/",
   /** Catálogo em PDF ou link (opcional). Sem ele, o lead frio vai para o WhatsApp pedir a tabela. */
   catalogo: limpar(process.env.NEXT_PUBLIC_STARTOP_CATALOGO_URL),
   /** Pixel próprio da StarTop (opcional). Sem ele, o formulário não manda eventos para a Meta. */
