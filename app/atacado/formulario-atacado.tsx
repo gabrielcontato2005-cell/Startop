@@ -184,7 +184,7 @@ export default function FormularioAtacado() {
             className="mb-6 aspect-[4/3] w-full rounded-3xl object-cover object-[50%_70%] shadow-2xl shadow-black/40 ring-1 ring-white/10"
           />
           <div className="mb-4 flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-widest">
-            <span className="text-amarelo">Atacado direto da fábrica · RJ</span>
+            <span className="text-amarelo">Atacado direto da distribuidora · Costa Verde</span>
             <span className="rounded-full bg-amarelo px-3 py-1 text-black">🚚 Entrega em 24 horas</span>
           </div>
           <h1 className="text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl">
@@ -206,7 +206,7 @@ export default function FormularioAtacado() {
             </li>
           </ul>
           <button onClick={comecar} className="mt-10 min-h-14 w-full rounded-2xl bg-amarelo px-6 text-lg font-bold text-black transition hover:brightness-110 active:scale-[.99] sm:w-auto">
-            Quero comprar da fábrica →
+            Quero comprar da distribuidora →
           </button>
           <p className="mt-4 text-xs text-white/50">
             Seus dados ficam só com a equipe da {configAtacado.marca}. <Link href="/atacado/privacidade" className="underline">Privacidade</Link>
@@ -411,7 +411,7 @@ function TelaResultado({ resultado, nome }: { resultado: Sucesso; nome: string }
   const botao = "flex min-h-14 w-full items-center justify-center rounded-2xl px-6 text-lg font-bold transition hover:brightness-110";
   const conteudo = {
     whatsapp: {
-      titulo: `${nome ? `${nome}, sua` : "Sua"} loja tem o perfil que a fábrica atende com prioridade.`,
+      titulo: `${nome ? `${nome}, sua` : "Sua"} loja tem o perfil que a distribuidora atende com prioridade.`,
       texto: "Sua mensagem já vai pronta com as suas respostas. É só enviar que um vendedor da StarTop te responde com a condição de atacado para o seu volume.",
     },
     contato: {
@@ -463,7 +463,7 @@ function TelaResultado({ resultado, nome }: { resultado: Sucesso; nome: string }
               {configAtacado.catalogo ? "Ver o catálogo" : "Pedir o catálogo no WhatsApp"}
             </a>
             <a href={configAtacado.instagram} target="_blank" rel="noopener" className={`${botao} border border-white/25 text-white`}>
-              Ver a fábrica no Instagram
+              Ver a distribuidora no Instagram
             </a>
           </>
         )}

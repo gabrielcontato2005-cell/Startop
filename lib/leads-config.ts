@@ -26,6 +26,7 @@ export const configAtacado = {
   instagram: limpar(process.env.NEXT_PUBLIC_STARTOP_INSTAGRAM) ?? "https://www.instagram.com/distribuidora_startopcostav/",
   /** Catálogo em PDF ou link (opcional). Sem ele, o lead frio vai para o WhatsApp pedir a tabela. */
   catalogo: limpar(process.env.NEXT_PUBLIC_STARTOP_CATALOGO_URL),
-  /** Pixel próprio da StarTop (opcional). Sem ele, o formulário não manda eventos para a Meta. */
-  pixelId: limpar(process.env.NEXT_PUBLIC_STARTOP_PIXEL_ID),
+  /** Pixel da distribuidora: conjunto de dados "Star Top Açaí Costav" (portfólio _itaguai), ligado à conta de anúncios 01.
+   *  O ID do pixel é público (aparece no navegador); a variável da Vercel só serve para trocar sem mexer no código. */
+  pixelId: limpar(process.env.NEXT_PUBLIC_STARTOP_PIXEL_ID) ?? "27460441456891203",
 };
