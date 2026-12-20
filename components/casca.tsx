@@ -17,6 +17,7 @@ const MENU: ItemMenu[] = [
   { href: "/pedidos/novo", nome: "Novo pedido", icone: "+", so: ["dono", "atendente"] },
   { href: "/clientes", nome: "Clientes", icone: "👥", so: ["dono", "atendente"] },
   { href: "/separacao", nome: "Separação", icone: "📦" },
+  { href: "/rotas", nome: "Rotas do dia", icone: "🗺️" },
   { href: "/estoque", nome: "Estoque", icone: "▦", so: ["dono", "atendente"] },
   { href: "/relatorios", nome: "Relatórios", icone: "📈", so: ["dono"] },
   { href: "/trafego", nome: "Sala de tráfego", icone: "▶", so: ["dono"] },
