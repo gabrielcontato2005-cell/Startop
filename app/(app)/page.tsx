@@ -68,9 +68,14 @@ export default async function Inicio() {
   const hoje = hojeSP();
   const primeiroNome = u.nome.split(" ")[0];
   const separacao = (
-    <Link href="/separacao" className="whitespace-nowrap text-xs font-semibold text-amarelo">
-      Separação →
-    </Link>
+    <span className="flex gap-3">
+      <Link href="/rotas" className="whitespace-nowrap text-xs font-semibold text-amarelo">
+        Rotas do dia →
+      </Link>
+      <Link href="/separacao" className="whitespace-nowrap text-xs font-semibold text-amarelo">
+        Separação →
+      </Link>
+    </span>
   );
   const cabecalho = (
     <header className="mb-5 flex flex-wrap items-center gap-3">
