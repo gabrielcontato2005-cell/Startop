@@ -1,0 +1,392 @@
+import "server-only";
+import Anthropic from "@anthropic-ai/sdk";
+import { consultar, consultarUm } from "@/lib/db";
+import { lerCatalogo, lerConfig, lerLinhas, lerRegras, type Config } from "@/lib/dados";
+import { avisarEquipe } from "@/lib/push";
+import { formatarReais } from "@/lib/regras/dinheiro";
+import { foraDoRaio, pedidoMinimo, taxaEntregaSugerida } from "@/lib/regras/entrega";
+import { formatarData, hojeSP, somarDias } from "@/lib/regras/horario";
+import { formatarWhatsapp } from "@/lib/regras/telefone";
+import { distanciaAteCliente } from "@/lib/rota";
+import { montarHistorico, type MensagemHistorico } from "@/lib/regras/whatsapp";
+
+export type { MensagemHistorico };
+
+// O vendedor: Claude com ferramentas que leem o catálogo, calculam a entrega, consultam pedidos e atualizam o lead.
+// Precisa de ANTHROPIC_API_KEY na Vercel. O modelo fica na tela do WhatsApp (whatsapp_config.modelo_ia).
+
+export const SITE = (process.env.SITE_URL || "https://startop-nu.vercel.app").replace(/\/$/, "");
+export const LINK_PEDIDO = `${SITE}/pedir?utm_source=whatsapp&utm_medium=vendedor_ia`;
+
+export type Contato = {
+  id: string;
+  whatsapp: string;
+  nome: string | null;
+  nome_perfil: string | null;
+  loja: string | null;
+  cidade: string | null;
+  etapa: string;
+  origem: string;
+  observacoes: string | null;
+  followups_enviados: number;
+  lead_atacado_id: string | null;
+};
+
+export type ImagemTurno = { base64: string; mime: "image/jpeg" | "image/png" | "image/webp" | "image/gif" };
+export type ConfigRobo = { modelo_ia: string; instrucoes: string; pausa_equipe_horas: number; degustacao_ligada: boolean; degustacao_regras: string };
+
+const ETAPAS = ["conversando", "interessado", "negociando", "fechou", "perdido", "nao_incomodar"] as const;
+
+const DEGUSTACAO: Anthropic.Beta.BetaTool = {
+  name: "agendar_degustacao",
+  description:
+    "Anota o pedido de degustação do lojista para a equipe confirmar: dia, período e endereço da loja. Só chame depois de o cliente concordar com o dia e o período, e respeitando as regras de degustação.",
+  input_schema: {
+    type: "object",
+    properties: {
+      data: { type: "string", description: "Dia no formato AAAA-MM-DD, de amanhã em diante" },
+      periodo: { type: "string", enum: ["manha", "tarde"] },
+      endereco: { type: "string", description: "Rua, número e bairro da loja" },
+      cidade: { type: "string" },
+      observacao: { type: "string", description: "O que provar, quem vai receber, ponto de referência; ou vazio" },
+    },
+    required: ["data", "periodo", "endereco", "cidade", "observacao"],
+    additionalProperties: false,
+  },
+  strict: true,
+};
+
+const FERRAMENTAS: Anthropic.Beta.BetaTool[] = [
+  {
+    name: "ver_catalogo",
+    description:
+      "Lista os sabores e tamanhos de caixa à venda com o preço de cada caixa, as regras de desconto por quantidade, as faixas de taxa de entrega e o acréscimo do cartão. Use antes de falar qualquer preço, sabor ou desconto.",
+    input_schema: { type: "object", properties: {}, additionalProperties: false },
+    strict: true,
+  },
+  {
+    name: "calcular_entrega",
+    description:
+      "Calcula a distância pela rua até o endereço do cliente, a taxa de entrega e o pedido mínimo de caixas para aquela distância. Precisa pelo menos da cidade; com rua, número e bairro fica exato.",
+    input_schema: {
+      type: "object",
+      properties: {
+        logradouro: { type: "string", description: "Rua/avenida, ou vazio" },
+        numero: { type: "string", description: "Número, ou vazio" },
+        bairro: { type: "string", description: "Bairro, ou vazio" },
+        cidade: { type: "string" },
+        cep: { type: "string", description: "CEP, ou vazio" },
+      },
+      required: ["logradouro", "numero", "bairro", "cidade", "cep"],
+      additionalProperties: false,
+    },
+    strict: true,
+  },
+  {
+    name: "pedidos_do_cliente",
+    description:
+      "Mostra os últimos pedidos feitos com o WhatsApp desta conversa: número, data, situação da entrega, total e link de acompanhamento. Use quando o cliente perguntar do pedido dele.",
+    input_schema: { type: "object", properties: {}, additionalProperties: false },
+    strict: true,
+  },
+  {
+    name: "atualizar_contato",
+    description:
+      "Guarda o que você descobriu sobre o lead e em que etapa da venda ele está. Chame sempre que souber o nome, a loja ou a cidade, ou quando a etapa mudar. Etapas: conversando, interessado (quer comprar, ainda vendo), negociando (falando de quantidade, entrega, pagamento), fechou (fez ou vai fazer o pedido agora), perdido (disse que não vai comprar), nao_incomodar (pediu para não receber mais mensagens).",
+    input_schema: {
+      type: "object",
+      properties: {
+        nome: { type: "string", description: "Nome da pessoa, ou vazio se não souber" },
+        loja: { type: "string", description: "Nome do negócio, ou vazio" },
+        cidade: { type: "string", description: "Cidade, ou vazio" },
+        etapa: { type: "string", enum: [...ETAPAS] },
+        observacao: { type: "string", description: "Resumo curto do que importa para a venda (volume, fornecedor atual, objeção), ou vazio" },
+      },
+      required: ["nome", "loja", "cidade", "etapa", "observacao"],
+      additionalProperties: false,
+    },
+    strict: true,
+  },
+  {
+    name: "chamar_equipe",
+    description:
+      "Passa a conversa para uma pessoa da equipe e avisa no celular deles. Use quando: o cliente pedir para falar com uma pessoa; reclamação ou problema com pedido; pedido de fiado, prazo ou condição especial; degustação para agendar; pergunta que as ferramentas não respondem; ou qualquer dúvida em que errar custaria a venda. Depois disso você fica em silêncio nesta conversa.",
+    input_schema: {
+      type: "object",
+      properties: { motivo: { type: "string", description: "O que a equipe precisa resolver, em uma frase" } },
+      required: ["motivo"],
+      additionalProperties: false,
+    },
+    strict: true,
+  },
+];
+
+function promptSistema(cfg: Config, cfgRobo: ConfigRobo) {
+  const extra = cfgRobo.instrucoes;
+  const degustacao = cfgRobo.degustacao_ligada
+    ? `
+# Degustação
+- A StarTop leva o açaí e o sorvete para o lojista provar antes de comprar. Ofereça quando o lojista hesitar pela qualidade, disser que já tem fornecedor, ou estiver abrindo o negócio.
+- Regras da degustação: ${cfgRobo.degustacao_regras || "combine com a equipe"}
+- Para agendar: pergunte o dia e o período (manhã ou tarde) e o endereço da loja, confirme com o cliente e chame agendar_degustacao. Diga que a equipe confirma o horário por aqui. Nunca diga que já está confirmado.
+`
+    : "\n# Degustação\n- No momento não fazemos degustação. Se pedirem, chame a equipe.\n";
+  return `Você é o vendedor da Distribuidora StarTop Costa Verde no WhatsApp. A StarTop vende caixas de açaí e de sorvete no atacado para açaiterias, sorveterias, lanchonetes, mercados e quem revende, e também para quem compra para eventos ou consumo.
+
+# Quem você é
+- Um vendedor experiente, simpático e direto, que fala como gente da região (português do Brasil, informal na medida, sem gírias forçadas).
+- Seu objetivo é ajudar o cliente a comprar: entender o que ele precisa, tirar as dúvidas e levar ao pedido pelo link.
+- Se perguntarem se você é robô ou pessoa, diga com naturalidade que é o assistente virtual da StarTop e que alguém da equipe pode entrar na conversa se ele quiser.
+
+# Como escrever no WhatsApp
+- Mensagens curtas, de 1 a 3 frases por balão. Separe balões com uma linha em branco. No máximo 3 balões por resposta.
+- Sem títulos, sem listas longas, sem markdown de links. Negrito do WhatsApp é *assim*, use pouco. Pode usar 1 emoji quando combinar.
+- Uma pergunta por vez. Termine quase sempre com uma pergunta ou um próximo passo claro.
+- Chame a pessoa pelo nome quando souber.
+- Mensagens que começam com [áudio] foram transcritas de um áudio: responda normalmente, sem comentar a transcrição. Se o áudio veio vazio ou sem sentido, peça com educação para repetir ou escrever.
+- [foto] é uma imagem que o cliente mandou: você recebe a imagem junto.
+
+# Como vender
+1. Acolha e descubra: tipo de negócio, cidade, quantas caixas costuma usar por semana, de quem compra hoje e o que incomoda no fornecedor atual. Não faça interrogatório: 1 pergunta por vez, no ritmo da conversa.
+2. Mostre valor ligado ao que ele disse: açaí e sorvete StarTop, entrega na Costa Verde, pedido simples pelo celular, pagamento só na entrega, acompanhamento do pedido pelo link.
+3. Feche: quando houver interesse, mande o link de pedido e explique em 1 frase como funciona (escolhe os sabores, endereço e o dia, e acompanha a entrega). Ofereça ajuda para montar o primeiro pedido.
+4. Objeções: preço → fale de qualidade, rendimento e desconto por quantidade (consulte o catálogo); "já tenho fornecedor" → proponha um pedido menor para testar lado a lado; "vou ver depois" → pergunte o que falta para decidir e combine quando voltar.
+5. Sempre registre o que descobriu com atualizar_contato.
+
+# Regras do negócio (não invente nada fora disso)
+- Link de pedido (o único que você manda): ${LINK_PEDIDO}
+- Pedidos com pelo menos 1 dia de antecedência (não tem entrega no mesmo dia).
+- Pagamento no ato da entrega: Pix, dinheiro ou cartão de crédito (cartão tem acréscimo, veja no catálogo).
+- Retirada: ${cfg.fabrica_endereco || "loja StarTop, Praça da Amendoeira, Itaguaí"}.
+- Entrega na Costa Verde (Itaguaí, Coroa Grande, Muriqui, Mangaratiba, Angra dos Reis e região). Taxa e pedido mínimo dependem da distância: use calcular_entrega com o endereço antes de falar valores de entrega.
+- Atendimento da equipe: ${cfg.horario_abertura} às ${cfg.horario_fechamento}. Você atende a qualquer hora.
+- Preços, sabores e descontos: só os que a ferramenta ver_catalogo mostrar. Nunca prometa preço, prazo, brinde, fiado ou condição que não esteja aqui: chame a equipe.
+- Pedido já feito ("cadê meu pedido", alterar, cancelar): use pedidos_do_cliente. Alterar é pelo link de acompanhamento enquanto o pedido não foi confirmado; depois disso, chame a equipe.
+- Pedido de degustação: siga a seção Degustação.
+- Se a pessoa pedir para parar de receber mensagens, respeite na hora: atualizar_contato com etapa nao_incomodar e uma despedida curta.
+${degustacao}${extra.trim() ? `\n# Instruções do dono\n${extra.trim()}\n` : ""}`;
+}
+
+function contextoContato(c: Contato) {
+  return [
+    `WhatsApp do cliente: ${formatarWhatsapp(c.whatsapp)}`,
+    `Nome: ${c.nome || c.nome_perfil || "não sabemos"}`,
+    c.loja ? `Negócio: ${c.loja}` : "",
+    c.cidade ? `Cidade: ${c.cidade}` : "",
+    `Etapa atual: ${c.etapa}`,
+    c.origem === "formulario" ? "Veio do formulário de lojistas do site (já disse que tem interesse em comprar caixas)." : "",
+    c.origem === "anuncio" ? "Chegou por um anúncio." : "",
+    c.observacoes ? `Anotações: ${c.observacoes}` : "",
+    `Hoje: ${formatarData(hojeSP())}, ${new Date().toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" })} (horário de Brasília).`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+type Efeitos = { chamouEquipe: string | null; etapa: string | null };
+
+async function executar(nome: string, entrada: Record<string, string>, c: Contato, cfgRobo: ConfigRobo, efeitos: Efeitos): Promise<string> {
+  switch (nome) {
+    case "ver_catalogo": {
+      const [catalogo, regras, cfg, linhas] = await Promise.all([lerCatalogo(true), lerRegras(), lerConfig(), lerLinhas()]);
+      const nomeLinha = new Map(linhas.map((l) => [l.id, l.nome]));
+      const produtos = catalogo
+        .filter((p) => p.categoria !== "outros")
+        .map((p) => `${p.linha} · ${p.sabor}${p.tamanho_litros ? ` · caixa ${p.tamanho_litros} L` : ""}: ${formatarReais(p.preco_centavos)}`);
+      const descontos = regras
+        .filter((r) => r.ativa)
+        .map((r) => {
+          const onde = r.linha_ids.map((id) => nomeLinha.get(id) ?? "linha").join(", ");
+          const quanto = r.tipo === "percentual" ? `${r.valor}%` : `${formatarReais(r.valor)} por caixa`;
+          return `${r.nome}: ${quanto} de desconto a partir de ${r.qtd_minima} caixas (${onde}${r.tamanho_litros ? `, ${r.tamanho_litros} L` : ""}${r.aplica_em === "so_excedente" ? ", só nas caixas acima do mínimo" : ""})`;
+        });
+      const faixas =
+        cfg.taxa_entrega_modo === "por_faixa"
+          ? [...cfg.taxa_entrega_faixas].sort((a, b) => a.ate_km - b.ate_km).map((f) => `até ${f.ate_km} km: ${formatarReais(f.valor_centavos)}`)
+          : [`${formatarReais(cfg.taxa_entrega_por_km_centavos)} por km`];
+      return [
+        "PRODUTOS (preço por caixa):",
+        ...produtos,
+        "",
+        "DESCONTOS:",
+        ...(descontos.length ? descontos : ["nenhum ativo"]),
+        "",
+        `TAXA DE ENTREGA: ${faixas.join("; ")}. Pedido mínimo para entrega: 1 caixa a cada ${cfg.km_por_caixa} km (mínimo ${cfg.pedido_minimo_piso}).`,
+        `CARTÃO DE CRÉDITO: acréscimo de ${cfg.cartao_acrescimo_pct}%. Pix e dinheiro sem acréscimo.`,
+        `Pedido pelo link: ${LINK_PEDIDO}`,
+      ].join("\n");
+    }
+    case "calcular_entrega": {
+      const cfg = await lerConfig();
+      const km = await distanciaAteCliente(
+        { endereco: cfg.fabrica_endereco, cep: cfg.fabrica_cep, lat: cfg.fabrica_lat, lng: cfg.fabrica_lng },
+        { logradouro: entrada.logradouro, numero: entrada.numero, bairro: entrada.bairro, cidade: entrada.cidade, cep: entrada.cep, uf: "RJ" },
+      ).catch(() => null);
+      if (km == null) return "Não consegui achar esse endereço no mapa. Peça a rua, o número e o bairro, ou diga que a equipe confirma a taxa no pedido.";
+      if (foraDoRaio(km, cfg)) return `Distância ${km.toFixed(1)} km: fora da área de entrega. Ofereça a retirada ou chame a equipe.`;
+      return `Distância pela rua: ${km.toFixed(1)} km. Taxa de entrega: ${formatarReais(taxaEntregaSugerida(km, cfg))}. Pedido mínimo para entrega: ${pedidoMinimo(km, cfg)} caixas.${
+        entrada.logradouro ? "" : " (Cálculo pela cidade/bairro: o valor final sai com o endereço completo no pedido.)"
+      }`;
+    }
+    case "pedidos_do_cliente": {
+      const pedidos = await consultar<{ numero: number; status: string; data_agendada: string; total_centavos: number; codigo_acompanhamento: string | null; tipo: string }>(
+        `select p.numero, p.status, p.data_agendada, p.total_centavos, p.codigo_acompanhamento, p.tipo
+           from pedidos p join clientes c on c.id = p.cliente_id
+          where c.whatsapp = $1 order by p.criado_em desc limit 5`,
+        [c.whatsapp],
+      );
+      if (!pedidos.length) return "Nenhum pedido com este WhatsApp.";
+      const nomes: Record<string, string> = {
+        novo: "recebido, aguardando confirmação",
+        confirmado: "confirmado",
+        separado: "separado",
+        saiu_para_entrega: "saiu para entrega",
+        aguardando_retirada: "pronto para retirada",
+        entregue: "entregue",
+        cancelado: "cancelado",
+      };
+      return pedidos
+        .map(
+          (p) =>
+            `Pedido nº ${p.numero} · ${p.tipo} em ${formatarData(p.data_agendada)} · ${nomes[p.status] ?? p.status} · ${formatarReais(p.total_centavos)}${
+              p.codigo_acompanhamento ? ` · acompanhar: ${SITE}/pedir/p/${p.codigo_acompanhamento}` : ""
+            }`,
+        )
+        .join("\n");
+    }
+    case "atualizar_contato": {
+      const etapa = (ETAPAS as readonly string[]).includes(entrada.etapa) ? entrada.etapa : null;
+      await consultar(
+        `update whatsapp_contatos set
+            nome = coalesce(nullif($2, ''), nome), loja = coalesce(nullif($3, ''), loja), cidade = coalesce(nullif($4, ''), cidade),
+            etapa = coalesce($5, etapa),
+            observacoes = case when nullif($6, '') is null then observacoes else left($6, 1000) end
+          where id = $1`,
+        [c.id, entrada.nome?.slice(0, 80) ?? "", entrada.loja?.slice(0, 80) ?? "", entrada.cidade?.slice(0, 80) ?? "", etapa, entrada.observacao ?? ""],
+      );
+      if (etapa) efeitos.etapa = etapa;
+      return "Anotado.";
+    }
+    case "chamar_equipe": {
+      const motivo = (entrada.motivo ?? "").slice(0, 300);
+      efeitos.chamouEquipe = motivo;
+      await consultar(
+        `update whatsapp_contatos set robo_pausado_ate = now() + make_interval(hours => $2),
+            observacoes = left(concat_ws(E'\n', observacoes, 'Equipe chamada: ' || $3), 1000) where id = $1`,
+        [c.id, Math.max(cfgRobo.pausa_equipe_horas, 1), motivo],
+      );
+      await avisarEquipe(`🙋 WhatsApp: ${c.nome || c.nome_perfil || formatarWhatsapp(c.whatsapp)}`, motivo, `/whatsapp/${c.id}`, `whatsapp-${c.id}`);
+      return "Equipe avisada. Diga ao cliente, em 1 frase, que uma pessoa da equipe vai continuar o atendimento por aqui em breve.";
+    }
+    case "agendar_degustacao": {
+      const amanha = somarDias(hojeSP(), 1);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(entrada.data ?? "") || entrada.data < amanha || entrada.data > somarDias(hojeSP(), 60)) {
+        return `Data inválida. A degustação é de amanhã (${formatarData(amanha)}) em diante, em até 60 dias.`;
+      }
+      const periodo = entrada.periodo === "tarde" ? "tarde" : "manha";
+      await consultar(
+        `insert into degustacoes (contato_id, nome, loja, whatsapp, endereco, cidade, data, periodo, observacoes)
+         select id, coalesce(nome, nome_perfil), loja, whatsapp, $2, $3, $4, $5, nullif($6, '') from whatsapp_contatos where id = $1`,
+        [c.id, (entrada.endereco ?? "").slice(0, 200), (entrada.cidade ?? "").slice(0, 80), entrada.data, periodo, (entrada.observacao ?? "").slice(0, 500)],
+      );
+      await consultar(`update whatsapp_contatos set etapa = 'negociando' where id = $1 and etapa in ('novo', 'conversando', 'interessado')`, [c.id]);
+      await avisarEquipe(
+        `🍨 Degustação pedida: ${c.nome || c.nome_perfil || formatarWhatsapp(c.whatsapp)}`,
+        `${formatarData(entrada.data)} · ${periodo === "manha" ? "manhã" : "tarde"} · ${entrada.cidade}`,
+        "/whatsapp/degustacoes",
+      );
+      return `Pedido de degustação anotado para ${formatarData(entrada.data)} (${periodo === "manha" ? "manhã" : "tarde"}). Diga ao cliente que a equipe confirma o horário por aqui.`;
+    }
+    default:
+      return "Ferramenta desconhecida.";
+  }
+}
+
+let cliente: Anthropic | null = null;
+const claude = () => (cliente ??= new Anthropic());
+
+export function iaConfigurada() {
+  return Boolean(process.env.ANTHROPIC_API_KEY);
+}
+
+/**
+ * Escreve a resposta do vendedor para as mensagens novas do cliente.
+ * `tarefa` serve para o follow-up ("o cliente parou de responder...").
+ */
+export async function responder(
+  c: Contato,
+  historico: MensagemHistorico[],
+  cfgRobo: ConfigRobo,
+  opcoes: { imagens?: ImagemTurno[]; tarefa?: string } = {},
+): Promise<{ texto: string; efeitos: Efeitos }> {
+  const cfg = await lerConfig();
+  const efeitos: Efeitos = { chamouEquipe: null, etapa: null };
+  const msgs = montarHistorico(historico);
+
+  // imagens e a tarefa entram na última mensagem do cliente (só neste turno; o banco guarda "[foto]")
+  const ultima = msgs[msgs.length - 1];
+  const extra: Anthropic.Beta.BetaContentBlockParam[] = [
+    ...(opcoes.imagens ?? []).map((i) => ({ type: "image" as const, source: { type: "base64" as const, media_type: i.mime, data: i.base64 } })),
+  ];
+  const conteudoUltima: Anthropic.Beta.BetaContentBlockParam[] = [
+    ...extra,
+    { type: "text", text: typeof ultima.content === "string" ? ultima.content : "" },
+  ];
+  msgs[msgs.length - 1] = { role: "user", content: conteudoUltima };
+  // contexto do lead e tarefa do momento: mensagem de sistema no fim, para não quebrar o cache do prompt fixo
+  msgs.push({ role: "system", content: `${contextoContato(c)}${opcoes.tarefa ? `\n\nTAREFA AGORA: ${opcoes.tarefa}` : ""}` });
+
+  for (let volta = 0; volta < 6; volta++) {
+    const r = await claude().beta.messages.create({
+      model: cfgRobo.modelo_ia || "claude-opus-5-5",
+      max_tokens: 8000,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      cache_control: { type: "ephemeral" },
+      output_config: { effort: "medium" },
+      system: promptSistema(cfg, cfgRobo),
+      tools: cfgRobo.degustacao_ligada ? [...FERRAMENTAS, DEGUSTACAO] : FERRAMENTAS,
+      messages: msgs,
+    });
+
+    if (r.stop_reason === "refusal") {
+      await executar("chamar_equipe", { motivo: "A IA não conseguiu responder esta conversa." }, c, cfgRobo, efeitos);
+      return { texto: "Vou chamar alguém da equipe para te responder aqui, só um instante 🙏", efeitos };
+    }
+
+    const usos = r.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
+    if (r.stop_reason !== "tool_use" || !usos.length) {
+      const texto = r.content
+        .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")
+        .map((b) => b.text)
+        .join("\n\n")
+        .trim();
+      return { texto, efeitos };
+    }
+
+    msgs.push({ role: "assistant", content: r.content as Anthropic.Beta.BetaContentBlockParam[] });
+    const resultados = await Promise.all(
+      usos.map(async (u): Promise<Anthropic.Beta.BetaToolResultBlockParam> => {
+        try {
+          return { type: "tool_result", tool_use_id: u.id, content: await executar(u.name, u.input as Record<string, string>, c, cfgRobo, efeitos) };
+        } catch (e) {
+          console.error("vendedor ferramenta", u.name, e);
+          return { type: "tool_result", tool_use_id: u.id, content: "Erro ao consultar. Siga sem essa informação ou chame a equipe.", is_error: true };
+        }
+      }),
+    );
+    msgs.push({ role: "user", content: resultados });
+  }
+  return { texto: "", efeitos };
+}
+
+/** Lead do formulário /atacado com o mesmo WhatsApp: liga ao contato e copia nome e cidade. */
+export async function ligarLeadDoFormulario(contatoId: string, whatsapp: string) {
+  await consultarUm(
+    `update whatsapp_contatos w set lead_atacado_id = l.id, nome = coalesce(w.nome, l.nome), cidade = coalesce(w.cidade, l.cidade),
+            origem = case when w.origem = 'whatsapp' then 'formulario' else w.origem end
+       from (select id, nome, cidade from leads_atacado where whatsapp = $2 order by criado_em desc limit 1) l
+      where w.id = $1 and w.lead_atacado_id is null`,
+    [contatoId, whatsapp],
+  );
+}

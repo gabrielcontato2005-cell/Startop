@@ -1,0 +1,132 @@
+import { headers } from "next/headers";
+import { AreaTexto, Aviso, Botao, Campo, Cartao, Pagina, Secao } from "@/components/ui";
+import { exigirDono } from "@/lib/sessao";
+import { lerConfigWhatsapp } from "@/lib/whatsapp/processar";
+import { salvarConfigWhatsapp } from "../acoes";
+
+export const metadata = { title: "Robô do WhatsApp" };
+
+const VARIAVEIS: { nome: string; para: string; obrigatoria: boolean }[] = [
+  { nome: "WHATSAPP_TOKEN", para: "Token permanente do usuário do sistema (Meta)", obrigatoria: true },
+  { nome: "WHATSAPP_PHONE_NUMBER_ID", para: "Id do número no Gerenciador do WhatsApp", obrigatoria: true },
+  { nome: "WHATSAPP_APP_SECRET", para: "Chave secreta do app da Meta (confere o webhook)", obrigatoria: true },
+  { nome: "WHATSAPP_VERIFY_TOKEN", para: "Palavra do cadastro do webhook", obrigatoria: true },
+  { nome: "ANTHROPIC_API_KEY", para: "IA que escreve as respostas (Claude)", obrigatoria: true },
+  { nome: "TRANSCRICAO_CHAVE", para: "Entender áudios (Groq, cota grátis)", obrigatoria: false },
+  { nome: "CRON_SECRET", para: "Follow-up diário (cron da Vercel)", obrigatoria: false },
+];
+
+const MODELOS_SUGERIDOS = [
+  {
+    nome: "boas_vindas_formulario",
+    texto: "Oi, {{1}}! Aqui é da StarTop Açaí Costa Verde 💜 Vi que você preencheu nosso formulário de lojistas. Posso te mandar os sabores e como funciona a entrega na sua região?",
+  },
+  { nome: "retomar_conversa_1", texto: "Oi, {{1}}! Passando para saber se ficou alguma dúvida sobre as caixas de açaí e sorvete da StarTop. Posso te ajudar a montar o primeiro pedido?" },
+  { nome: "retomar_conversa_2", texto: "{{1}}, quer que eu te mande os sabores de açaí e sorvete que mais saem nas lojas da Costa Verde? É só responder esta mensagem 🙂" },
+  { nome: "retomar_conversa_3", texto: "Oi, {{1}}! Lembrando que na StarTop o pedido é feito pelo celular, com 1 dia de antecedência, e você paga só na entrega. Posso te ajudar a fazer o seu?" },
+];
+
+export default async function ConfigRobo({ searchParams }: PageProps<"/whatsapp/config">) {
+  await exigirDono();
+  const sp = await searchParams;
+  const cfg = await lerConfigWhatsapp();
+  const h = await headers();
+  const site = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("host") ?? ""}`;
+
+  return (
+    <Pagina titulo="Robô do WhatsApp" voltar="/whatsapp">
+      {sp.salvo && (
+        <div className="mb-3">
+          <Aviso tipo="ok">Salvo.</Aviso>
+        </div>
+      )}
+      <form action={salvarConfigWhatsapp}>
+        <Secao titulo="Ligar">
+          <Cartao className="space-y-3">
+            <label className="flex items-center gap-3">
+              <input type="checkbox" name="robo_ligado" defaultChecked={cfg.robo_ligado} className="h-5 w-5" />
+              <span>
+                <span className="block font-medium">Vendedor respondendo 24 h</span>
+                <span className="block text-sm text-white/50">Desligado: as mensagens só chegam na tela e no celular da equipe.</span>
+              </span>
+            </label>
+            <label className="flex items-center gap-3">
+              <input type="checkbox" name="followup_ligado" defaultChecked={cfg.followup_ligado} className="h-5 w-5" />
+              <span>
+                <span className="block font-medium">Follow-up diário (10 h)</span>
+                <span className="block text-sm text-white/50">1 mensagem por dia para quem parou de responder, e primeiro contato com quem preencheu o formulário.</span>
+              </span>
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <Campo rotulo="Máximo de follow-ups" name="followup_max" type="number" min={0} max={30} defaultValue={cfg.followup_max} />
+              <Campo rotulo="Pausa quando a equipe responde (h)" name="pausa_equipe_horas" type="number" min={0} max={720} defaultValue={cfg.pausa_equipe_horas} />
+            </div>
+          </Cartao>
+        </Secao>
+        <Secao titulo="Degustação">
+          <Cartao className="space-y-3">
+            <label className="flex items-center gap-3">
+              <input type="checkbox" name="degustacao_ligada" defaultChecked={cfg.degustacao_ligada} className="h-5 w-5" />
+              <span>
+                <span className="block font-medium">Vendedor oferece e agenda degustação</span>
+                <span className="block text-sm text-white/50">Ele anota dia, período e endereço; a equipe confirma em WhatsApp → Degustações.</span>
+              </span>
+            </label>
+            <AreaTexto rotulo="Quando e onde a equipe faz degustação" name="degustacao_regras" rows={3} defaultValue={cfg.degustacao_regras} />
+          </Cartao>
+        </Secao>
+        <Secao titulo="Instruções para o vendedor">
+          <Cartao>
+            <AreaTexto
+              rotulo="Regras, promoções e respostas que ele deve seguir"
+              name="instrucoes"
+              rows={6}
+              defaultValue={cfg.instrucoes}
+              placeholder="Ex.: Esta semana, quem pedir 10 caixas ganha 1 de Ninho. Não atendemos Paraty."
+            />
+          </Cartao>
+        </Secao>
+        <Secao titulo="Modelos aprovados (Meta)">
+          <Cartao className="space-y-3">
+            <Campo rotulo="Modelos de follow-up, em rodízio (separados por vírgula)" name="followup_modelos" defaultValue={cfg.followup_modelos} />
+            <div className="grid grid-cols-2 gap-3">
+              <Campo rotulo="Modelo para quem veio do formulário" name="modelo_formulario" defaultValue={cfg.modelo_formulario} />
+              <Campo rotulo="Idioma dos modelos" name="modelo_idioma" defaultValue={cfg.modelo_idioma} />
+            </div>
+            <Campo rotulo="Modelo de IA" name="modelo_ia" defaultValue={cfg.modelo_ia} dica="claude-opus-5-5 (melhor), claude-sonnet-5-5 (metade do preço) ou claude-haiku-5-5 (o mais barato)." />
+          </Cartao>
+        </Secao>
+        <Botao grande className="mb-6 w-full">
+          Salvar
+        </Botao>
+      </form>
+
+      <Secao titulo="Conexão">
+        <Cartao className="space-y-2 text-sm">
+          <div>
+            Webhook (no app da Meta): <code className="break-all text-amarelo">{site}/api/whatsapp/webhook</code>
+          </div>
+          {VARIAVEIS.map((v) => (
+            <div key={v.nome} className="flex items-start justify-between gap-2">
+              <span>
+                <code>{v.nome}</code>
+                <span className="block text-white/50">{v.para}</span>
+              </span>
+              <span>{process.env[v.nome] ? "✅" : v.obrigatoria ? "❌ falta" : "— opcional"}</span>
+            </div>
+          ))}
+        </Cartao>
+      </Secao>
+      <Secao titulo="Textos sugeridos para cadastrar os modelos (categoria Marketing)">
+        <Cartao className="space-y-3 text-sm">
+          {MODELOS_SUGERIDOS.map((m) => (
+            <div key={m.nome}>
+              <code className="text-amarelo">{m.nome}</code>
+              <div className="text-white/75">{m.texto}</div>
+            </div>
+          ))}
+        </Cartao>
+      </Secao>
+    </Pagina>
+  );
+}
