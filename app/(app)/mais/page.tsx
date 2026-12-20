@@ -22,6 +22,7 @@ export default async function Mais() {
       itens: [
         ...(u.perfil !== "entregador" ? [{ href: "/whatsapp", nome: "WhatsApp (vendedor 24h)", desc: "Conversas do robô vendedor, follow-up e resposta da equipe" }] : []),
         ...(u.perfil !== "entregador" ? [{ href: "/catalogo", nome: "Catálogo para clientes", desc: "Link para o cliente pedir sozinho e acompanhar a entrega" }] : []),
+        { href: "/rotas", nome: "Rotas do dia", desc: "Entregas e degustações no mapa, na melhor ordem" },
         { href: "/separacao", nome: "Separação do dia", desc: "Quanto separar de cada sabor" },
         ...(u.perfil !== "entregador" ? [{ href: "/estoque", nome: "Estoque", desc: "Saldo por sabor e tamanho" }] : []),
         ...(dono

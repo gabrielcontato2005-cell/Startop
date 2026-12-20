@@ -101,6 +101,9 @@ create table public.degustacoes (
   data date not null,
   periodo text not null check (periodo in ('manha', 'tarde')),
   observacoes text,
+  -- ponto no mapa, achado na primeira vez que a rota do dia abre
+  lat numeric(9, 6),
+  lng numeric(9, 6),
   status text not null default 'pedida' check (status in ('pedida', 'confirmada', 'feita', 'cancelada'))
 );
 create index degustacoes_data_idx on public.degustacoes (data, status);
@@ -114,3 +117,17 @@ alter table public.whatsapp_config
   add column degustacao_ligada boolean not null default true,
   -- dias, horários e regiões em que a equipe faz degustação (o robô segue isso ao oferecer)
   add column degustacao_regras text not null default 'Segunda a sábado, de manhã (9h às 12h) ou à tarde (14h às 17h), na loja do cliente na Costa Verde. Só para quem tem ou vai abrir um negócio (açaiteria, sorveteria, lanchonete, mercado).';
+
+-- Rota do dia: o ponto no mapa do cliente (clientes.lat/lng) é achado uma vez e guardado.
+-- Se o endereço mudar, apaga o ponto para achar de novo.
+create or replace function public.limpar_ponto_cliente() returns trigger language plpgsql as $$
+begin
+  if (new.logradouro, new.numero, new.bairro, new.cidade, new.cep) is distinct from (old.logradouro, old.numero, old.bairro, old.cidade, old.cep)
+     and (new.lat, new.lng) is not distinct from (old.lat, old.lng) then
+    new.lat := null;
+    new.lng := null;
+  end if;
+  return new;
+end $$;
+create trigger clientes_limpar_ponto before update on public.clientes
+  for each row execute function public.limpar_ponto_cliente();

@@ -105,3 +105,46 @@ export async function distanciaAteCliente(loja: { endereco: string; cep: string 
   cacheKm.set(chave, arredondado);
   return arredondado;
 }
+
+/** Ponto no mapa de um endereço (para a rota do dia). Google Geocoding com a chave; senão OpenStreetMap. */
+export async function localizarEndereco(e: Endereco): Promise<Ponto | null> {
+  if (!e.logradouro && !e.bairro && !e.cep && !e.cidade) return null;
+  try {
+    const google = process.env.GOOGLE_MAPS_API_KEY;
+    if (google) {
+      const r = (await json(
+        `https://maps.googleapis.com/maps/api/geocode/json?language=pt-BR&region=br&address=${encodeURIComponent(textoEndereco(e))}&key=${google}`,
+      )) as { status: string; results?: { geometry: { location: Ponto } }[] };
+      const p = r.results?.[0]?.geometry.location;
+      if (r.status === "OK" && p) return { lat: p.lat, lng: p.lng };
+    }
+    return await pontoGratis(e);
+  } catch (x) {
+    console.error("localizar", x);
+    return null;
+  }
+}
+
+/**
+ * Km e minutos de cada trecho pela rua, na ordem dada, e o desenho do caminho para o mapa (OSRM, gratuito).
+ * null se o serviço não respondeu.
+ */
+export async function trechosPelaRua(pontos: Ponto[]): Promise<{ trechos: { km: number; minutos: number }[]; desenho: [number, number][] } | null> {
+  if (pontos.length < 2) return { trechos: [], desenho: [] };
+  try {
+    const caminho = pontos.map((p) => `${p.lng},${p.lat}`).join(";");
+    const r = (await json(`https://router.project-osrm.org/route/v1/driving/${caminho}?overview=full&geometries=geojson`, 8000)) as {
+      routes?: { legs: { distance: number; duration: number }[]; geometry?: { coordinates: [number, number][] } }[];
+    };
+    const rota = r.routes?.[0];
+    if (!rota) return null;
+    return {
+      trechos: rota.legs.map((l) => ({ km: l.distance / 1000, minutos: l.duration / 60 })),
+      // o mapa usa [lat, lng]; o OSRM manda [lng, lat]
+      desenho: (rota.geometry?.coordinates ?? []).map(([lng, lat]) => [lat, lng]),
+    };
+  } catch (x) {
+    console.error("rota pela rua", x);
+    return null;
+  }
+}
