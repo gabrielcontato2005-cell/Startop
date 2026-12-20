@@ -1,0 +1,254 @@
+import "server-only";
+import { consultar, consultarUm } from "@/lib/db";
+import { avisarEquipe } from "@/lib/push";
+import { dividirResposta, lerWebhook, pediuParaParar, type EntradaWhatsapp } from "@/lib/regras/whatsapp";
+import { formatarWhatsapp, normalizarWhatsapp } from "@/lib/regras/telefone";
+import { baixarMidia, enviarTexto, marcarLidaDigitando, whatsappConfigurado } from "./api";
+import { transcreverAudio, transcricaoConfigurada } from "./transcrever";
+import { iaConfigurada, ligarLeadDoFormulario, responder, type ConfigRobo, type Contato, type ImagemTurno, type MensagemHistorico } from "./vendedor";
+
+export type ConfigWhatsapp = ConfigRobo & {
+  robo_ligado: boolean;
+  followup_ligado: boolean;
+  followup_max: number;
+  followup_modelos: string;
+  modelo_formulario: string;
+  modelo_idioma: string;
+};
+
+export async function lerConfigWhatsapp(): Promise<ConfigWhatsapp> {
+  const c = await consultarUm<ConfigWhatsapp>(
+    `select robo_ligado, followup_ligado, followup_max, followup_modelos, modelo_formulario, modelo_idioma, pausa_equipe_horas, modelo_ia, instrucoes,
+            degustacao_ligada, degustacao_regras
+       from whatsapp_config where id`,
+  );
+  return c!;
+}
+
+const numeroDe = (waId: string) => normalizarWhatsapp(waId) ?? waId.replace(/\D/g, "");
+
+const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Grava uma mensagem que chegou. Devolve o contato, ou null se a Meta mandou a mesma mensagem de novo. */
+async function gravarEntrada(e: EntradaWhatsapp): Promise<{ contatoId: string; novo: boolean } | null> {
+  const numero = numeroDe(e.de);
+  // a Meta reenvia o webhook se demorarmos: a mesma mensagem não conta duas vezes
+  if (await consultarUm(`select 1 from whatsapp_mensagens where wa_id = $1`, [e.wa_id])) return null;
+  const contato = await consultarUm<{ id: string; novo: boolean }>(
+    `insert into whatsapp_contatos (whatsapp, wa_id, nome_perfil, origem, anuncio, ultima_entrada_em, etapa, nao_lidas)
+     values ($1, $2, $3, case when $4::jsonb is null then 'whatsapp' else 'anuncio' end, $4::jsonb, $5, 'conversando', 1)
+     on conflict (whatsapp) do update set
+       wa_id = excluded.wa_id,
+       nome_perfil = coalesce(excluded.nome_perfil, whatsapp_contatos.nome_perfil),
+       anuncio = coalesce(whatsapp_contatos.anuncio, excluded.anuncio),
+       ultima_entrada_em = greatest(whatsapp_contatos.ultima_entrada_em, excluded.ultima_entrada_em),
+       nao_lidas = whatsapp_contatos.nao_lidas + 1,
+       -- respondeu: a contagem de follow-ups recomeça
+       followups_enviados = 0,
+       etapa = case when whatsapp_contatos.etapa = 'novo' then 'conversando' else whatsapp_contatos.etapa end
+     returning id, (xmax = 0) as novo`,
+    [numero, e.de, e.nome_perfil, e.anuncio ? JSON.stringify(e.anuncio) : null, e.quando.toISOString()],
+  );
+  if (!contato) return null;
+  const msg = await consultarUm<{ id: string }>(
+    `insert into whatsapp_mensagens (contato_id, direcao, autor, tipo, texto, wa_id, midia_id, criado_em)
+     values ($1, 'entrada', 'cliente', $2, $3, $4, $5, $6) on conflict (wa_id) do nothing returning id`,
+    [contato.id, e.tipo, e.texto || null, e.wa_id, e.midia_id, e.quando.toISOString()],
+  );
+  if (!msg) return null;
+  if (contato.novo) {
+    await ligarLeadDoFormulario(contato.id, numero);
+    await consultar(
+      `update whatsapp_contatos w set cliente_id = c.id, loja = coalesce(w.loja, c.nome_loja) from clientes c where w.id = $1 and c.whatsapp = $2`,
+      [contato.id, numero],
+    );
+  }
+  return { contatoId: contato.id, novo: contato.novo };
+}
+
+/** Lê o webhook da Meta, grava tudo e devolve os contatos que precisam de resposta. */
+export async function receberWebhook(corpo: unknown): Promise<string[]> {
+  const { entradas, status, ecos } = lerWebhook(corpo);
+  const contatos = new Set<string>();
+  const cfg = await lerConfigWhatsapp();
+
+  for (const e of entradas) {
+    const g = await gravarEntrada(e);
+    if (!g) continue;
+    if (e.texto && pediuParaParar(e.texto)) {
+      await consultar(`update whatsapp_contatos set etapa = 'nao_incomodar' where id = $1`, [g.contatoId]);
+      if (whatsappConfigurado() && cfg.robo_ligado) {
+        await enviarESalvar(g.contatoId, e.de, "Tudo certo, não vamos mais te mandar mensagens. Se precisar de algo, é só chamar aqui 🙏", "robo").catch((x) =>
+          console.error("whatsapp parar", x),
+        );
+      }
+      await consultar(`update whatsapp_mensagens set respondida = true where contato_id = $1 and direcao = 'entrada'`, [g.contatoId]);
+      continue;
+    }
+    contatos.add(g.contatoId);
+  }
+
+  for (const s of status) {
+    await consultar(`update whatsapp_mensagens set status = $2, erro = coalesce($3, erro) where wa_id = $1`, [s.wa_id, s.status, s.erro]);
+  }
+
+  // a equipe respondeu pelo app do celular (coexistência): grava e o robô sai da conversa por um tempo
+  for (const e of ecos) {
+    const c = await consultarUm<{ id: string }>(
+      `update whatsapp_contatos set ultima_saida_em = $2, robo_pausado_ate = $2::timestamptz + make_interval(hours => $3), nao_lidas = 0
+        where whatsapp = $1 returning id`,
+      [numeroDe(e.para), e.quando.toISOString(), cfg.pausa_equipe_horas],
+    );
+    if (!c) continue;
+    await consultar(
+      `insert into whatsapp_mensagens (contato_id, direcao, autor, tipo, texto, wa_id, criado_em) values ($1, 'saida', 'equipe', $2, $3, $4, $5)
+       on conflict (wa_id) do nothing`,
+      [c.id, e.tipo, e.texto || null, e.wa_id, e.quando.toISOString()],
+    );
+    await consultar(`update whatsapp_mensagens set respondida = true where contato_id = $1 and direcao = 'entrada'`, [c.id]);
+  }
+  return [...contatos];
+}
+
+/** Manda um texto (em balões) e grava cada balão como saída. */
+export async function enviarESalvar(contatoId: string, para: string, texto: string, autor: "robo" | "equipe" | "followup") {
+  for (const balao of dividirResposta(texto)) {
+    let waId: string | null = null;
+    let erro: string | null = null;
+    try {
+      waId = await enviarTexto(para, balao);
+    } catch (e) {
+      erro = (e as Error).message;
+    }
+    await consultar(
+      `insert into whatsapp_mensagens (contato_id, direcao, autor, tipo, texto, wa_id, status, erro, respondida) values ($1, 'saida', $2, 'text', $3, $4, $5, $6, true)`,
+      [contatoId, autor, balao, waId, waId ? "sent" : "failed", erro],
+    );
+    if (erro) throw new Error(erro);
+    await consultar(`update whatsapp_contatos set ultima_saida_em = now() where id = $1`, [contatoId]);
+    // pausa curtinha entre balões, como alguém digitando
+    if (dividirResposta(texto).length > 1) await dormir(900);
+  }
+}
+
+type Pendente = { id: string; tipo: string; texto: string | null; midia_id: string | null; wa_id: string; criado_em: string };
+
+async function prepararPendentes(pendentes: Pendente[]): Promise<ImagemTurno[]> {
+  const imagens: ImagemTurno[] = [];
+  for (const p of pendentes) {
+    if (p.tipo === "audio" && !p.texto && p.midia_id) {
+      let t = "[áudio que não deu para ouvir: peça para repetir ou escrever]";
+      if (transcricaoConfigurada()) {
+        try {
+          const { dados, mime } = await baixarMidia(p.midia_id);
+          const transcrito = await transcreverAudio(dados, mime);
+          if (transcrito) t = `[áudio] ${transcrito}`;
+        } catch (e) {
+          console.error("whatsapp áudio", e);
+        }
+      }
+      p.texto = t;
+      await consultar(`update whatsapp_mensagens set texto = $2 where id = $1`, [p.id, t]);
+    }
+    if (p.tipo === "image" && p.midia_id && imagens.length < 3) {
+      try {
+        const { dados, mime } = await baixarMidia(p.midia_id);
+        const tipo = mime.split(";")[0];
+        if (dados.length < 4_500_000 && ["image/jpeg", "image/png", "image/webp", "image/gif"].includes(tipo)) {
+          imagens.push({ base64: dados.toString("base64"), mime: tipo as ImagemTurno["mime"] });
+        }
+      } catch (e) {
+        console.error("whatsapp foto", e);
+      }
+    }
+  }
+  return imagens;
+}
+
+export async function lerHistorico(contatoId: string, limite = 40): Promise<MensagemHistorico[]> {
+  const h = await consultar<MensagemHistorico>(
+    `select * from (select direcao, autor, texto, tipo, criado_em from whatsapp_mensagens where contato_id = $1 and (erro is null or wa_id is not null)
+       order by criado_em desc limit $2) x order by criado_em`,
+    [contatoId, limite],
+  );
+  return h;
+}
+
+const LEAD_STATUS: Record<string, string> = { negociando: "em_contato", interessado: "em_contato", fechou: "fechado", perdido: "perdido" };
+
+/**
+ * Responde as mensagens novas de um contato. Espera uns segundos porque o cliente costuma mandar várias
+ * mensagens seguidas: quem chegar por último responde tudo de uma vez.
+ */
+export async function processarContato(contatoId: string) {
+  await dormir(6000);
+  const maisNova = await consultarUm<{ ha_ms: number }>(
+    `select extract(epoch from (now() - max(criado_em))) * 1000 as ha_ms from whatsapp_mensagens where contato_id = $1 and direcao = 'entrada' and not respondida`,
+    [contatoId],
+  );
+  if (maisNova?.ha_ms == null) return;
+  // chegou outra mensagem há pouco: a chamada dela responde tudo
+  if (maisNova.ha_ms < 5000) return;
+
+  const cfg = await lerConfigWhatsapp();
+  const podeResponder = cfg.robo_ligado && whatsappConfigurado() && iaConfigurada();
+
+  const c = podeResponder
+    ? await consultarUm<Contato & { wa_id: string | null }>(
+        `update whatsapp_contatos set processando_desde = now()
+          where id = $1 and (processando_desde is null or processando_desde < now() - interval '2 minutes')
+            and robo_ativo and (robo_pausado_ate is null or robo_pausado_ate < now()) and etapa <> 'nao_incomodar'
+          returning id, whatsapp, wa_id, nome, nome_perfil, loja, cidade, etapa, origem, observacoes, followups_enviados, lead_atacado_id`,
+        [contatoId],
+      )
+    : null;
+
+  if (!c) {
+    // robô desligado ou pausado nessa conversa: só avisa a equipe
+    const info = await consultarUm<{ nome: string | null; whatsapp: string; texto: string | null }>(
+      `select coalesce(w.nome, w.nome_perfil) as nome, w.whatsapp,
+              (select texto from whatsapp_mensagens m where m.contato_id = w.id and m.direcao = 'entrada' order by criado_em desc limit 1) as texto
+         from whatsapp_contatos w where w.id = $1`,
+      [contatoId],
+    );
+    if (info) await avisarEquipe(`💬 ${info.nome || formatarWhatsapp(info.whatsapp)}`, info.texto || "Mensagem nova no WhatsApp", `/whatsapp/${contatoId}`, `whatsapp-${contatoId}`);
+    return;
+  }
+
+  try {
+    for (let rodada = 0; rodada < 3; rodada++) {
+      const pendentes = await consultar<Pendente>(
+        `select id, tipo, texto, midia_id, wa_id, criado_em from whatsapp_mensagens where contato_id = $1 and direcao = 'entrada' and not respondida order by criado_em`,
+        [c.id],
+      );
+      if (!pendentes.length) break;
+      await marcarLidaDigitando(pendentes.at(-1)!.wa_id);
+      const imagens = await prepararPendentes(pendentes);
+      const historico = await lerHistorico(c.id);
+      const { texto, efeitos } = await responder(c, historico, cfg, { imagens });
+      // marca antes de mandar: se a Meta falhar, o erro fica na mensagem e não repete a resposta em loop
+      await consultar(`update whatsapp_mensagens set respondida = true where id = any($1::uuid[])`, [pendentes.map((p) => p.id)]);
+      if (texto) await enviarESalvar(c.id, c.wa_id || c.whatsapp, texto, "robo");
+      await consultar(`update whatsapp_contatos set nao_lidas = 0 where id = $1`, [c.id]);
+
+      if (efeitos.etapa) {
+        const status = LEAD_STATUS[efeitos.etapa];
+        if (status && c.lead_atacado_id) {
+          await consultar(
+            `update leads_atacado set status = $2 where id = $1 and (status = 'novo' or $2 in ('fechado', 'perdido'))`,
+            [c.lead_atacado_id, status],
+          );
+        }
+        if (efeitos.etapa === "fechou") {
+          await avisarEquipe(`🎉 Venda pelo WhatsApp: ${c.nome || c.nome_perfil || formatarWhatsapp(c.whatsapp)}`, "O vendedor mandou o link e o cliente vai pedir.", `/whatsapp/${c.id}`);
+        }
+      }
+      if (efeitos.chamouEquipe) break;
+    }
+  } catch (e) {
+    console.error("whatsapp vendedor", e);
+    await avisarEquipe(`⚠️ Robô do WhatsApp falhou`, `${c.nome || formatarWhatsapp(c.whatsapp)}: responda pelo sistema.`, `/whatsapp/${c.id}`);
+  } finally {
+    await consultar(`update whatsapp_contatos set processando_desde = null where id = $1`, [c.id]);
+  }
+}

@@ -217,6 +217,7 @@ export async function mudarStatus(_: EstadoAcao, dados: FormData): Promise<Estad
   revalidatePath("/pedidos");
   revalidatePath(`/pedidos/${id}`);
   revalidatePath("/separacao");
+  revalidatePath("/rotas");
   revalidatePath("/");
   return null;
 }

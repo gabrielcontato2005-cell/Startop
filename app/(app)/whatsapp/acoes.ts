@@ -1,0 +1,152 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { consultar, consultarUm } from "@/lib/db";
+import { ehUuid } from "@/lib/dados";
+import { exigirDono, exigirEquipe } from "@/lib/sessao";
+import { primeiroNome } from "@/lib/regras/whatsapp";
+import { enviarModelo } from "@/lib/whatsapp/api";
+import { enviarESalvar, lerConfigWhatsapp } from "@/lib/whatsapp/processar";
+
+const ETAPAS = ["novo", "conversando", "interessado", "negociando", "fechou", "perdido", "nao_incomodar"];
+
+/** Resposta da equipe pela tela do sistema. O robô sai da conversa pelo tempo configurado. */
+export async function responderManual(dados: FormData) {
+  await exigirEquipe();
+  const id = String(dados.get("id") ?? "");
+  const texto = String(dados.get("texto") ?? "").trim().slice(0, 4000);
+  if (!ehUuid(id) || !texto) return;
+  const c = await consultarUm<{ whatsapp: string; wa_id: string | null }>(`select whatsapp, wa_id from whatsapp_contatos where id = $1`, [id]);
+  if (!c) return;
+  const cfg = await lerConfigWhatsapp();
+  let erro = "";
+  try {
+    await enviarESalvar(id, c.wa_id || c.whatsapp, texto, "equipe");
+  } catch (e) {
+    const m = (e as Error).message;
+    erro = /131047|24 ?h|re-engagement/i.test(m) ? "janela" : "envio";
+  }
+  await consultar(
+    `update whatsapp_contatos set nao_lidas = 0, robo_pausado_ate = now() + make_interval(hours => $2) where id = $1`,
+    [id, cfg.pausa_equipe_horas],
+  );
+  await consultar(`update whatsapp_mensagens set respondida = true where contato_id = $1 and direcao = 'entrada'`, [id]);
+  revalidatePath(`/whatsapp/${id}`);
+  if (erro) redirect(`/whatsapp/${id}?erro=${erro}`);
+}
+
+/** Liga/desliga o robô só nesta conversa, ou tira a pausa. */
+export async function mudarRoboConversa(dados: FormData) {
+  await exigirEquipe();
+  const id = String(dados.get("id") ?? "");
+  const acao = String(dados.get("acao") ?? "");
+  if (!ehUuid(id)) return;
+  if (acao === "desligar") await consultar(`update whatsapp_contatos set robo_ativo = false where id = $1`, [id]);
+  if (acao === "ligar") await consultar(`update whatsapp_contatos set robo_ativo = true, robo_pausado_ate = null where id = $1`, [id]);
+  revalidatePath(`/whatsapp/${id}`);
+  revalidatePath("/whatsapp");
+}
+
+export async function mudarEtapa(dados: FormData) {
+  await exigirEquipe();
+  const id = String(dados.get("id") ?? "");
+  const etapa = String(dados.get("etapa") ?? "");
+  if (!ehUuid(id) || !ETAPAS.includes(etapa)) return;
+  await consultar(`update whatsapp_contatos set etapa = $2 where id = $1`, [id, etapa]);
+  revalidatePath(`/whatsapp/${id}`);
+  revalidatePath("/whatsapp");
+}
+
+export async function salvarConfigWhatsapp(dados: FormData) {
+  await exigirDono();
+  const n = (k: string, min: number, max: number, padrao: number) => {
+    const v = Number(dados.get(k));
+    return Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : padrao;
+  };
+  const t = (k: string, max: number) => String(dados.get(k) ?? "").trim().slice(0, max);
+  const modelos = t("followup_modelos", 500)
+    .split(",")
+    .map((m) => m.trim().toLowerCase().replace(/[^a-z0-9_]/g, ""))
+    .filter(Boolean)
+    .join(",");
+  await consultar(
+    `update whatsapp_config set robo_ligado = $1, followup_ligado = $2, followup_max = $3, followup_modelos = $4, modelo_formulario = $5,
+            modelo_idioma = $6, pausa_equipe_horas = $7, modelo_ia = $8, instrucoes = $9, degustacao_ligada = $10, degustacao_regras = $11,
+            atualizado_em = now() where id`,
+    [
+      dados.get("robo_ligado") === "on",
+      dados.get("followup_ligado") === "on",
+      n("followup_max", 0, 30, 7),
+      modelos,
+      t("modelo_formulario", 100).toLowerCase().replace(/[^a-z0-9_]/g, ""),
+      t("modelo_idioma", 10) || "pt_BR",
+      n("pausa_equipe_horas", 0, 720, 12),
+      t("modelo_ia", 60) || "claude-opus-5-5",
+      t("instrucoes", 6000),
+      dados.get("degustacao_ligada") === "on",
+      t("degustacao_regras", 2000),
+    ],
+  );
+  revalidatePath("/whatsapp");
+  redirect("/whatsapp/config?salvo=1");
+}
+
+/** Reabre conversa com mais de 24 h: manda um modelo aprovado (a Meta cobra por mensagem de marketing). */
+export async function enviarModeloManual(dados: FormData) {
+  await exigirEquipe();
+  const id = String(dados.get("id") ?? "");
+  const modelo = String(dados.get("modelo") ?? "").toLowerCase().replace(/[^a-z0-9_]/g, "");
+  if (!ehUuid(id) || !modelo) return;
+  const c = await consultarUm<{ whatsapp: string; wa_id: string | null; nome: string | null }>(
+    `select whatsapp, wa_id, coalesce(nome, nome_perfil) as nome from whatsapp_contatos where id = $1`,
+    [id],
+  );
+  if (!c) return;
+  const cfg = await lerConfigWhatsapp();
+  let waId: string | null = null;
+  let erro: string | null = null;
+  try {
+    waId = await enviarModelo(c.wa_id || c.whatsapp, modelo, cfg.modelo_idioma, [primeiroNome(c.nome)]);
+  } catch (e) {
+    erro = (e as Error).message;
+  }
+  await consultar(
+    `insert into whatsapp_mensagens (contato_id, direcao, autor, tipo, texto, wa_id, status, erro, respondida)
+     values ($1, 'saida', 'equipe', 'template', $2, $3, $4, $5, true)`,
+    [id, `[mensagem automática de retomada da conversa (modelo ${modelo})]`, waId, waId ? "sent" : "failed", erro],
+  );
+  if (waId) await consultar(`update whatsapp_contatos set ultima_saida_em = now() where id = $1`, [id]);
+  revalidatePath(`/whatsapp/${id}`);
+  if (erro) redirect(`/whatsapp/${id}?erro=envio`);
+}
+
+const NOME_PERIODO: Record<string, string> = { manha: "de manhã", tarde: "à tarde" };
+
+/** Confirma, marca como feita ou cancela a degustação. Na confirmação, o cliente recebe a mensagem (se a janela de 24 h estiver aberta). */
+export async function mudarDegustacao(dados: FormData) {
+  await exigirEquipe();
+  const id = String(dados.get("id") ?? "");
+  const status = String(dados.get("status") ?? "");
+  const hora = String(dados.get("hora") ?? "").trim().slice(0, 20);
+  if (!ehUuid(id) || !["pedida", "confirmada", "feita", "cancelada"].includes(status)) return;
+  const d = await consultarUm<{ contato_id: string | null; data: string; periodo: string; whatsapp: string; wa_id: string | null; nome: string | null; janela: boolean }>(
+    `update degustacoes g set status = $2, observacoes = case when $3 = '' then g.observacoes else concat_ws(' · ', g.observacoes, 'Horário: ' || $3) end
+      from (select 1) x where g.id = $1
+      returning g.contato_id, g.data, g.periodo, g.whatsapp,
+        (select wa_id from whatsapp_contatos w where w.id = g.contato_id) as wa_id, g.nome,
+        coalesce((select ultima_entrada_em > now() - interval '24 hours' from whatsapp_contatos w where w.id = g.contato_id), false) as janela`,
+    [id, status, hora],
+  );
+  if (d && status === "confirmada" && d.contato_id && d.janela) {
+    const [, m, dia] = d.data.split("-");
+    const quando = `${dia}/${m}${hora ? ` às ${hora}` : ` ${NOME_PERIODO[d.periodo] ?? ""}`}`;
+    await enviarESalvar(
+      d.contato_id,
+      d.wa_id || d.whatsapp,
+      `${d.nome ? `${primeiroNome(d.nome)}, ` : ""}sua degustação StarTop está confirmada para ${quando} ✅\n\nA gente leva o açaí e o sorvete para você provar aí na loja. Qualquer mudança é só avisar por aqui.`,
+      "equipe",
+    ).catch((e) => console.error("degustação confirmação", e));
+  }
+  revalidatePath("/whatsapp/degustacoes");
+}

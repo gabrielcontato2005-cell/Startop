@@ -29,6 +29,8 @@ export async function proxy(request: NextRequest) {
   if (caminho === "/aplicar" || caminho.startsWith("/aplicar/")) return NextResponse.next();
   if (caminho === "/atacado" || caminho.startsWith("/atacado/")) return NextResponse.next();
   if (caminho === "/pedir" || caminho.startsWith("/pedir/")) return NextResponse.next();
+  // webhook da Meta e cron da Vercel: cada rota confere a própria assinatura/segredo
+  if (caminho.startsWith("/api/whatsapp/")) return NextResponse.next();
   // fotos dos sabores e das caixas do catálogo: o cliente vê sem login
   if (caminho.startsWith("/catalogo/") && /\.(jpe?g|png|webp)$/.test(caminho)) return NextResponse.next();
   if (process.env.NODE_ENV !== "production" && process.env.AUTH_DEV_EMAIL) return NextResponse.next();
