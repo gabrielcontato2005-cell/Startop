@@ -441,7 +441,7 @@ export default async function Trafego({ searchParams }: PageProps<"/trafego">) {
           )}
 
           {/* leads */}
-          <Bloco id="leads" titulo="Leads chegando" direita={<span className="text-[10px] font-bold uppercase tracking-wider text-red-400">tempo real</span>}>
+          <Bloco id="leads" titulo="Leads chegando" direita={<Link href="/leads-ao-vivo" className="text-[10px] font-bold uppercase tracking-wider text-red-400 hover:underline">tempo real · abrir ›</Link>}>
             {leads.length === 0 ? (
               <p className="text-sm text-white/50">Nenhum lead neste período.</p>
             ) : (
