@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { headers } from "next/headers";
 import { AreaTexto, Aviso, Botao, Campo, Cartao, Pagina, Secao } from "@/components/ui";
 import { exigirDono } from "@/lib/sessao";
@@ -34,7 +35,15 @@ export default async function ConfigRobo({ searchParams }: PageProps<"/whatsapp/
   const site = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("host") ?? ""}`;
 
   return (
-    <Pagina titulo="Robô do WhatsApp" voltar="/whatsapp">
+    <Pagina
+      titulo="Robô do WhatsApp"
+      voltar="/whatsapp"
+      acao={
+        <Link href="/whatsapp/simular" className="whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium text-violet-200 ring-1 ring-violet-400/40">
+          🧪 Simular cliente
+        </Link>
+      }
+    >
       {sp.salvo && (
         <div className="mb-3">
           <Aviso tipo="ok">Salvo.</Aviso>
