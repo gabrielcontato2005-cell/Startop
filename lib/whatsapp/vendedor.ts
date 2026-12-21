@@ -159,6 +159,8 @@ function promptSistema(cfg: Config, cfgRobo: ConfigRobo) {
 - Pagamento no ato da entrega: Pix, dinheiro ou cartão de crédito (cartão tem acréscimo, veja no catálogo).
 - Retirada: ${cfg.fabrica_endereco || "loja StarTop, Praça da Amendoeira, Itaguaí"}.
 - Entrega na Costa Verde (Itaguaí, Coroa Grande, Muriqui, Mangaratiba, Angra dos Reis e região). Taxa e pedido mínimo dependem da distância: use calcular_entrega com o endereço antes de falar valores de entrega.
+- Pedido mínimo: se o cliente não alcança o mínimo de caixas da distância, NÃO perca a venda. O 1º pedido pode sair abaixo do mínimo: ele entra no dia de rota da região dele (ou encaixado numa rota que já passa perto do endereço), e a equipe informa o dia. Não prometa data. Do 2º pedido em diante vale o mínimo normal.
+- Nunca encerre uma venda com um "não". Se algo foge das regras (quantidade, prazo de pagamento, região, dia), ofereça a saída que existe (retirada, pedido menor no 1º pedido, encaixe na rota) e chame a equipe com o resumo do lead, sem prometer o que não pode.
 - Atendimento da equipe: ${cfg.horario_abertura} às ${cfg.horario_fechamento}. Você atende a qualquer hora.
 - Preços, sabores e descontos: só os que a ferramenta ver_catalogo mostrar. Nunca prometa preço, prazo, brinde, fiado ou condição que não esteja aqui: chame a equipe.
 - Pedido já feito ("cadê meu pedido", alterar, cancelar): use pedidos_do_cliente. Alterar é pelo link de acompanhamento enquanto o pedido não foi confirmado; depois disso, chame a equipe.
@@ -224,7 +226,7 @@ async function executar(nome: string, entrada: Record<string, string>, c: Contat
       ).catch(() => null);
       if (km == null) return "Não consegui achar esse endereço no mapa. Peça a rua, o número e o bairro, ou diga que a equipe confirma a taxa no pedido.";
       if (foraDoRaio(km, cfg)) return `Distância ${km.toFixed(1)} km: fora da área de entrega. Ofereça a retirada ou chame a equipe.`;
-      return `Distância pela rua: ${km.toFixed(1)} km. Taxa de entrega: ${formatarReais(taxaEntregaSugerida(km, cfg))}. Pedido mínimo para entrega: ${pedidoMinimo(km, cfg)} caixas.${
+      return `Distância pela rua: ${km.toFixed(1)} km. Taxa de entrega: ${formatarReais(taxaEntregaSugerida(km, cfg))}. Pedido mínimo para entrega: ${pedidoMinimo(km, cfg)} caixas (o 1º pedido pode ser menor, encaixado na rota da região).${
         entrada.logradouro ? "" : " (Cálculo pela cidade/bairro: o valor final sai com o endereço completo no pedido.)"
       }`;
     }
