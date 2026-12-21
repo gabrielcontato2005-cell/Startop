@@ -4,7 +4,8 @@ import { formatarDataHora } from "@/lib/regras/horario";
 import { exigirDono } from "@/lib/sessao";
 import { transcricaoConfigurada } from "@/lib/whatsapp/transcrever";
 import { iaConfigurada } from "@/lib/whatsapp/vendedor";
-import { NUMERO_SIMULACAO, enviarSimulacao, recomecarSimulacao } from "./acoes";
+import { enviarSimulacao, recomecarSimulacao } from "./acoes";
+import { NUMERO_SIMULACAO } from "./numero";
 
 export const metadata = { title: "Simular cliente" };
 // a IA pode levar uns segundos para responder

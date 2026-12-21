@@ -8,9 +8,9 @@ import { lerConfigWhatsapp, lerHistorico } from "@/lib/whatsapp/processar";
 import { transcreverAudio, transcricaoConfigurada } from "@/lib/whatsapp/transcrever";
 import { iaConfigurada, responder, type Contato } from "@/lib/whatsapp/vendedor";
 
-// Simulador do vendedor: a mesma IA, o mesmo prompt e as mesmas ferramentas do WhatsApp,
-// mas nada sai pela Meta. A conversa fica num contato de teste que o follow-up ignora (robo_ativo = false).
-export const NUMERO_SIMULACAO = "5500000000000";
+import { NUMERO_SIMULACAO } from "./numero";
+
+// Simulador do vendedor: a mesma IA, o mesmo prompt e as mesmas ferramentas do WhatsApp, mas nada sai pela Meta.
 
 async function contatoSimulacao(origem: string): Promise<Contato> {
   const c = await consultarUm<Contato>(
