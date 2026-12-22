@@ -20,8 +20,8 @@ export const configLeads = {
 // Formulário de leads do atacado StarTop (/atacado): compradores de caixas de açaí e sorvete.
 export const configAtacado = {
   marca: "StarTop Açaí",
-  /** WhatsApp da venda de caixas, passado pelo gabriel em 2026-12-13. */
-  whatsapp: limpar(process.env.NEXT_PUBLIC_STARTOP_WHATSAPP)?.replace(/\D/g, "") ?? "5521966513432",
+  /** WhatsApp da venda de caixas, chip novo do robô (o 21 96651-3432 foi cancelado em 22/12/2026). */
+  whatsapp: limpar(process.env.NEXT_PUBLIC_STARTOP_WHATSAPP)?.replace(/\D/g, "") ?? "5521990850677",
   /** Instagram da distribuidora StarTop Costa Verde (a do gabriel); @startopfabioofc é da fábrica, outro dono. */
   instagram: limpar(process.env.NEXT_PUBLIC_STARTOP_INSTAGRAM) ?? "https://www.instagram.com/distribuidora_startopcostav/",
   /** Catálogo em PDF ou link (opcional). Sem ele, o lead frio vai para o WhatsApp pedir a tabela. */

@@ -132,7 +132,7 @@ Perguntas e pesos em `lib/regras/lead-atacado.ts` (testes em `tests/regras/lead-
 tabelas `leads_atacado` e `leads_atacado_funil` (migration `20261213000001_leads_atacado.sql`, **rodar no Supabase antes de
 divulgar o link**) e aparecem em *Mais → Leads do atacado*.
 
-**Configurar na Vercel** (opcional): `NEXT_PUBLIC_STARTOP_WHATSAPP` (padrão (21) 96651-3432), `NEXT_PUBLIC_STARTOP_CATALOGO_URL`,
+**Configurar na Vercel** (opcional): `NEXT_PUBLIC_STARTOP_WHATSAPP` (padrão (21) 99085-0677), `NEXT_PUBLIC_STARTOP_CATALOGO_URL`,
 `NEXT_PUBLIC_STARTOP_INSTAGRAM`, e o pixel próprio da StarTop (`NEXT_PUBLIC_STARTOP_PIXEL_ID` + `STARTOP_META_CAPI_TOKEN`).
 Sem pixel da StarTop o formulário não manda nada para a Meta (o pixel da Ápice não é usado aqui).
 
