@@ -98,16 +98,19 @@ export type ClienteResumo = {
   pedido_minimo_manual: number | null;
   loja_propria: boolean;
   consumidor_final: boolean;
+  /** já tem outro pedido: o 1º pode sair abaixo do mínimo, encaixado na rota da região */
+  ja_comprou: boolean;
 };
 
 /**
  * Clientes da tela de pedido. A loja própria (pedido a preço de custo) só aparece para o dono; o cliente da
  * venda avulsa vem junto, e a tela mostra ele num botão à parte.
  */
-export async function lerClientesParaPedido(dono: boolean): Promise<ClienteResumo[]> {
+export async function lerClientesParaPedido(dono: boolean, editando: string | null = null): Promise<ClienteResumo[]> {
   return consultar<ClienteResumo>(`
-    select id, nome_loja, responsavel, whatsapp, bairro, cidade, distancia_km, pedido_minimo_manual, loja_propria, consumidor_final
-      from clientes where ativo and ($1 or not loja_propria) order by lower(nome_loja)`, [dono]);
+    select id, nome_loja, responsavel, whatsapp, bairro, cidade, distancia_km, pedido_minimo_manual, loja_propria, consumidor_final,
+           exists (select 1 from pedidos p where p.cliente_id = clientes.id and p.status <> 'cancelado' and p.id is distinct from $2::uuid) as ja_comprou
+      from clientes where ativo and ($1 or not loja_propria) order by lower(nome_loja)`, [dono, editando]);
 }
 
 /** Custo atual de cada produto, para o pedido da loja própria. Só para o dono. */

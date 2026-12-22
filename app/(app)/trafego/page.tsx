@@ -104,13 +104,14 @@ function datasDasVendas(periodo: Periodo, hoje: string): [string, string] {
   }
 }
 
-type VendaPorOrigem = { origem: string | null; pedidos: number; clientes: number; total: number };
+type VendaPorOrigem = { origem: string | null; pedidos: number; clientes: number; total: number; lucro: number };
 
 // vendas marcadas no pedido ("de onde veio a venda"); antes da migration a coluna não existe e o bloco some
 async function vendasPorOrigem(ini: string, fim: string): Promise<VendaPorOrigem[] | null> {
   return consultar<VendaPorOrigem>(
-    `select origem_venda as origem, count(*) as pedidos, count(distinct cliente_id) as clientes, coalesce(sum(total_centavos), 0) as total
-       from pedidos where status not in ('novo', 'cancelado') and data_agendada between $1 and $2
+    `select origem_venda as origem, count(*) as pedidos, count(distinct cliente_id) as clientes, coalesce(sum(total_centavos), 0) as total,
+            coalesce(sum(lucro_centavos) filter (where status_pagamento = 'pago'), 0) as lucro
+       from pedidos where status not in ('novo', 'cancelado') and not a_preco_de_custo and data_agendada between $1 and $2
       group by 1`,
     [ini, fim],
   ).catch(() => null);
@@ -504,6 +505,8 @@ function VendasReais({ vendas, gasto, exemplo }: { vendas: VendaPorOrigem[]; gas
   const t = de("trafego");
   const clientes = t?.clientes ?? 0;
   const vendido = (t?.total ?? 0) / 100;
+  const lucro = (t?.lucro ?? 0) / 100;
+  const sobra = lucro - gasto;
   const custo = !exemplo && clientes ? gasto / clientes : null;
   const retorno = !exemplo && gasto ? vendido / gasto : null;
   const ordem: [string | null, string][] = [
@@ -521,7 +524,7 @@ function VendasReais({ vendas, gasto, exemplo }: { vendas: VendaPorOrigem[]; gas
     >
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <MiniNumero rotulo="Clientes novos do tráfego" valor={String(clientes)} detalhe={`${t?.pedidos ?? 0} pedidos`} />
-        <MiniNumero rotulo="Vendido para eles" valor={reais(vendido)} />
+        <MiniNumero rotulo="Vendido para eles" valor={reais(vendido)} detalhe={`lucro já recebido: ${reais(lucro)}`} />
         <MiniNumero rotulo="Custo por cliente" valor={custo != null ? reais(custo) : "—"} detalhe={exemplo ? "falta o token da Meta" : "verba ÷ clientes novos"} ouro />
         <MiniNumero
           rotulo="Retorno do anúncio"
@@ -530,6 +533,12 @@ function VendasReais({ vendas, gasto, exemplo }: { vendas: VendaPorOrigem[]; gas
           ouro
         />
       </div>
+      {!exemplo && gasto > 0 && (
+        <p className={`mt-3 rounded-xl px-3 py-2 text-sm ring-1 ${sobra >= 0 ? "bg-emerald-400/10 text-emerald-200 ring-emerald-400/30" : "bg-orange-400/10 text-orange-200 ring-orange-400/30"}`}>
+          Lucro recebido menos a verba: <b>{reais(sobra)}</b>
+          {sobra < 0 && " (o anúncio ainda não se pagou neste período)"}
+        </p>
+      )}
       <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
         {ordem
           .map(([o, nome]) => [nome, de(o)] as const)
