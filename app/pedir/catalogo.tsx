@@ -9,6 +9,7 @@ import { motivoSemEntrega, proximoDiaComEntrega } from "@/lib/regras/funcionamen
 import { formatarData, somarDias } from "@/lib/regras/horario";
 import { CAMPOS_ORIGEM } from "@/lib/regras/lead";
 import { calcularDescontos, type RegraDesconto } from "@/lib/regras/pedido";
+import CalculadoraLucro from "./calculadora-lucro";
 import { descontoPrimeiroPedido, PRIMEIRO_PEDIDO } from "@/lib/regras/primeiro-pedido";
 import { linkWhatsapp } from "@/lib/regras/telefone";
 import InstalarApp from "@/components/instalar-app";
@@ -700,6 +701,8 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
                 : ""}
           </p>
         </div>
+
+        {!editando && <CalculadoraLucro itens={itens} />}
 
         {editando && (
           <div className="mt-4 rounded-2xl bg-amarelo/15 p-3 text-sm ring-1 ring-amarelo/40">
