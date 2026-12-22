@@ -74,6 +74,12 @@ export async function enviarSimulacao(dados: FormData) {
         [c.id, balao],
       );
     }
+    for (const img of efeitos.imagens) {
+      await consultar(
+        `insert into whatsapp_mensagens (contato_id, direcao, autor, tipo, texto, status, respondida) values ($1, 'saida', 'robo', 'image', $2, 'simulado', true)`,
+        [c.id, `🖼️ ${img.legenda} (${img.link})`],
+      );
+    }
     if (efeitos.chamouEquipe) {
       await consultar(
         `insert into whatsapp_mensagens (contato_id, direcao, autor, tipo, texto, status, respondida) values ($1, 'saida', 'equipe', 'nota', $2, 'simulado', true)`,
