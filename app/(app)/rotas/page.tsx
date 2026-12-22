@@ -1,15 +1,17 @@
 import Link from "next/link";
 import { Abas, Aviso, Cartao, Etiqueta, Numero, Pagina, Vazio } from "@/components/ui";
-import { lerConfig, NOME_CLIENTE_SQL } from "@/lib/dados";
+import { lerConfig, NOME_CLIENTE_SQL, STATUS } from "@/lib/dados";
 import { consultar } from "@/lib/db";
 import { formatarReais } from "@/lib/regras/dinheiro";
-import { formatarData, hojeSP, somarDias } from "@/lib/regras/horario";
+import { formatarData, hojeSP, minutos, somarDias } from "@/lib/regras/horario";
+import { ehRegiao, nomeRegiao, ORDEM_REGIOES, estimarRota, regiaoDoEndereco, REGIOES, rotasParaJuntar, type RegiaoRota } from "@/lib/regras/regioes";
 import { horariosDeChegada, linkNavegar, linksGoogleMaps, ordenarParadas, trechosEstimados, type Ponto, type Trecho } from "@/lib/regras/rota-dia";
 import { formatarWhatsapp, linkWhatsapp } from "@/lib/regras/telefone";
-import { localizarEndereco, textoEndereco, trechosPelaRua } from "@/lib/rota";
+import { localizarEndereco, textoEndereco, trechosPelaRua, type Endereco } from "@/lib/rota";
 import { exigirUsuario } from "@/lib/sessao";
 import { BotaoAvancar } from "../pedidos/botoes-status";
 import { marcarDegustacaoFeita } from "./acoes";
+import { EntregarReceber } from "./entregar";
 import { MapaRota, type ParadaMapa } from "./mapa";
 
 export const metadata = { title: "Rotas do dia" };
@@ -26,8 +28,12 @@ type Parada = {
   titulo: string;
   endereco: string;
   cidade: string | null;
+  bairro: string | null;
   whatsapp: string | null;
   ponto: Ponto | null;
+  regiao: RegiaoRota;
+  /** para achar no mapa quem ainda não tem ponto */
+  busca: { tabela: "clientes" | "degustacoes"; id: string; endereco: Endereco } | null;
   feita: boolean;
   hora: string | null;
   // entrega
@@ -36,6 +42,12 @@ type Parada = {
   caixas?: number;
   itens?: string;
   receber_centavos?: number;
+  total_centavos?: number;
+  /** null para quem não é dono e nos pedidos que não são venda (falta confirmar, loja própria) */
+  lucro_centavos?: number | null;
+  venda?: boolean;
+  pago?: boolean;
+  fiado?: boolean;
   forma?: string;
   observacoes?: string | null;
   // degustação
@@ -63,6 +75,11 @@ type PedidoRota = {
   total_caixas: number;
   itens: string;
   receber: number;
+  total: number;
+  lucro: number;
+  venda: boolean;
+  pago: boolean;
+  fiado: boolean;
   forma_pagamento: string;
   observacoes: string | null;
 };
@@ -83,7 +100,7 @@ type DegustacaoRota = {
 
 const MAX_BUSCAS = 8;
 
-async function lerParadas(data: string, tipo: string): Promise<{ paradas: Parada[]; buscasPendentes: number }> {
+async function lerParadas(data: string, tipo: string, dono: boolean): Promise<Parada[]> {
   const [pedidos, degustacoes] = await Promise.all([
     tipo === "degustacoes"
       ? Promise.resolve([] as PedidoRota[])
@@ -92,6 +109,8 @@ async function lerParadas(data: string, tipo: string): Promise<{ paradas: Parada
                   c.bairro, c.cidade, c.uf, c.cep, c.lat::float8 as lat, c.lng::float8 as lng, to_char(p.hora_agendada, 'HH24:MI') as hora, p.total_caixas,
                   (select string_agg(i.quantidade || '× ' || vp.nome, ', ' order by vp.linha_ordem, vp.sabor) from itens_pedido i join v_produtos vp on vp.id = i.produto_id where i.pedido_id = p.id) as itens,
                   greatest(p.total_centavos - coalesce((select sum(valor_centavos) from pagamentos g where g.pedido_id = p.id), 0), 0) as receber,
+                  p.total_centavos as total, p.lucro_centavos as lucro, p.status_pagamento = 'pago' as pago, p.fiado,
+                  p.status <> 'novo' and not p.a_preco_de_custo as venda,
                   p.forma_pagamento, p.observacoes
              from pedidos p join clientes c on c.id = p.cliente_id
             where p.data_agendada = $1 and p.tipo = 'entrega' and p.status <> 'cancelado'
@@ -107,21 +126,10 @@ async function lerParadas(data: string, tipo: string): Promise<{ paradas: Parada
         ),
   ]);
 
-  let buscas = 0;
-  let pendentes = 0;
   const paradas: Parada[] = [];
-  const achados = new Map<string, Ponto | null>(); // mesmo cliente com 2 pedidos: busca uma vez só
   for (const p of pedidos) {
-    let ponto: Ponto | null = p.lat != null && p.lng != null ? { lat: p.lat, lng: p.lng } : (achados.get(p.cliente_id) ?? null);
+    const ponto: Ponto | null = p.lat != null && p.lng != null ? { lat: p.lat, lng: p.lng } : null;
     const end = { logradouro: p.logradouro ?? "", numero: p.numero_end ?? "", bairro: p.bairro ?? "", cidade: p.cidade ?? "", uf: p.uf ?? "RJ", cep: p.cep ?? "" };
-    if (!ponto && !achados.has(p.cliente_id) && (p.logradouro || p.bairro || p.cep)) {
-      if (buscas < MAX_BUSCAS) {
-        buscas++;
-        ponto = await localizarEndereco(end);
-        achados.set(p.cliente_id, ponto);
-        if (ponto) await consultar(`update clientes set lat = $2, lng = $3 where id = $1`, [p.cliente_id, ponto.lat, ponto.lng]);
-      } else pendentes++;
-    }
     paradas.push({
       chave: `p-${p.id}`,
       tipo: "entrega",
@@ -129,8 +137,11 @@ async function lerParadas(data: string, tipo: string): Promise<{ paradas: Parada
       titulo: p.nome,
       endereco: [textoEndereco({ logradouro: p.logradouro ?? "", numero: p.numero_end ?? "", bairro: p.bairro ?? "" }).replace(/, Brasil$/, ""), p.complemento].filter(Boolean).join(" · "),
       cidade: p.cidade,
+      bairro: p.bairro,
       whatsapp: p.whatsapp,
       ponto,
+      regiao: regiaoDoEndereco(p, ponto) ?? "outras",
+      busca: !ponto && (p.logradouro || p.bairro || p.cep) ? { tabela: "clientes", id: p.cliente_id, endereco: end } : null,
       feita: p.status === "entregue",
       hora: p.hora,
       numero: p.numero,
@@ -138,19 +149,17 @@ async function lerParadas(data: string, tipo: string): Promise<{ paradas: Parada
       caixas: p.total_caixas,
       itens: p.itens,
       receber_centavos: p.receber,
+      total_centavos: p.total,
+      lucro_centavos: dono && p.venda ? p.lucro : null,
+      venda: p.venda,
+      pago: p.pago,
+      fiado: p.fiado,
       forma: p.forma_pagamento,
       observacoes: p.observacoes,
     });
   }
   for (const d of degustacoes) {
-    let ponto: Ponto | null = d.lat != null && d.lng != null ? { lat: d.lat, lng: d.lng } : null;
-    if (!ponto && (d.endereco || d.cidade)) {
-      if (buscas < MAX_BUSCAS) {
-        buscas++;
-        ponto = await localizarEndereco({ logradouro: d.endereco ?? "", cidade: d.cidade ?? "", uf: "RJ" });
-        if (ponto) await consultar(`update degustacoes set lat = $2, lng = $3 where id = $1`, [d.id, ponto.lat, ponto.lng]);
-      } else pendentes++;
-    }
+    const ponto: Ponto | null = d.lat != null && d.lng != null ? { lat: d.lat, lng: d.lng } : null;
     paradas.push({
       chave: `d-${d.id}`,
       tipo: "degustacao",
@@ -158,8 +167,12 @@ async function lerParadas(data: string, tipo: string): Promise<{ paradas: Parada
       titulo: [d.nome, d.loja].filter(Boolean).join(" · ") || formatarWhatsapp(d.whatsapp),
       endereco: d.endereco ?? "",
       cidade: d.cidade,
+      bairro: null,
       whatsapp: d.whatsapp,
       ponto,
+      // na degustação o bairro vem dentro do endereço que o robô anotou
+      regiao: regiaoDoEndereco({ cidade: d.cidade, bairro: d.endereco }, ponto) ?? "outras",
+      busca: !ponto && (d.endereco || d.cidade) ? { tabela: "degustacoes", id: d.id, endereco: { logradouro: d.endereco ?? "", cidade: d.cidade ?? "", uf: "RJ" } } : null,
       feita: d.status === "feita",
       hora: d.periodo === "manha" ? "manhã" : "tarde",
       periodo: d.periodo,
@@ -167,14 +180,71 @@ async function lerParadas(data: string, tipo: string): Promise<{ paradas: Parada
       observacoes: d.observacoes,
     });
   }
-  return { paradas, buscasPendentes: pendentes };
+  return paradas;
+}
+
+/** Acha no mapa as paradas que ainda não têm ponto e guarda. Devolve quantas ficaram para a próxima vez. */
+async function localizarParadas(paradas: Parada[]): Promise<number> {
+  const achados = new Map<string, Ponto | null>(); // mesmo cliente com 2 pedidos: busca uma vez só
+  let pendentes = 0;
+  for (const p of paradas) {
+    if (p.ponto || !p.busca) continue;
+    const { tabela, id, endereco } = p.busca;
+    if (!achados.has(id)) {
+      if (achados.size >= MAX_BUSCAS) {
+        pendentes++;
+        continue;
+      }
+      const ponto = await localizarEndereco(endereco);
+      achados.set(id, ponto);
+      if (ponto) await consultar(`update ${tabela} set lat = $2, lng = $3 where id = $1`, [id, ponto.lat, ponto.lng]);
+    }
+    p.ponto = achados.get(id) ?? null;
+  }
+  return pendentes;
+}
+
+type Atrasada = { id: string; numero: number; nome: string; data: string; status: string; total: number };
+
+/** Entregas de dias passados que ninguém deu baixa: seguram estoque e, se não foram confirmadas, são venda parada. */
+async function lerAtrasadas(hoje: string) {
+  return consultar<Atrasada>(
+    `select p.id, p.numero, ${NOME_CLIENTE_SQL} as nome, p.data_agendada as data, p.status, p.total_centavos as total
+       from pedidos p join clientes c on c.id = p.cliente_id
+      where p.tipo = 'entrega' and p.data_agendada < $1 and p.status not in ('entregue', 'cancelado')
+      order by p.status = 'novo' desc, p.data_agendada desc`,
+    [hoje],
+  );
+}
+
+const minutosParados = (paradas: Parada[]) => paradas.reduce((s, p) => s + MINUTOS_POR_PARADA[p.tipo], 0);
+const centroDe = (r: RegiaoRota) => REGIOES.find((x) => x.id === r)?.centro ?? null;
+
+/** Conta do dia. Vendido e lucro só com pedido confirmado, igual à tela de Relatórios; lucro só do que já foi pago. */
+function contaDaRota(paradas: Parada[]) {
+  const entregas = paradas.filter((p) => p.tipo === "entrega");
+  const vendas = entregas.filter((p) => p.venda);
+  const soma = (l: Parada[], v: (p: Parada) => number | null | undefined) => l.reduce((s, p) => s + (v(p) ?? 0), 0);
+  return {
+    entregas: entregas.length,
+    degustacoes: paradas.length - entregas.length,
+    feitas: paradas.filter((p) => p.feita).length,
+    caixas: soma(entregas, (p) => p.caixas),
+    vendido: soma(vendas, (p) => p.total_centavos),
+    receber: soma(vendas, (p) => p.receber_centavos),
+    lucro: soma(vendas.filter((p) => p.pago), (p) => p.lucro_centavos),
+    lucroReceber: soma(vendas.filter((p) => !p.pago), (p) => p.lucro_centavos),
+    aConfirmar: entregas.filter((p) => p.status === "novo").length,
+    valorAConfirmar: soma(entregas.filter((p) => p.status === "novo"), (p) => p.total_centavos),
+  };
 }
 
 const km = (n: number) => `${n.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} km`;
 const tempo = (min: number) => (min >= 60 ? `${Math.floor(min / 60)} h ${String(Math.round(min % 60)).padStart(2, "0")}` : `${Math.round(min)} min`);
 
 export default async function Rotas({ searchParams }: PageProps<"/rotas">) {
-  await exigirUsuario();
+  const u = await exigirUsuario();
+  const dono = u.perfil === "dono";
   const sp = await searchParams;
   const hoje = hojeSP();
   const data = typeof sp.data === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.data) ? sp.data : hoje;
@@ -188,7 +258,14 @@ export default async function Rotas({ searchParams }: PageProps<"/rotas">) {
       ? { lat: Number(cfg.fabrica_lat), lng: Number(cfg.fabrica_lng) }
       : await localizarEndereco({ logradouro: cfg.fabrica_endereco, cidade: "Itaguaí", uf: "RJ", cep: cfg.fabrica_cep ?? "" });
 
-  const { paradas, buscasPendentes } = await lerParadas(data, tipo);
+  const [todas, atrasadas] = await Promise.all([lerParadas(data, tipo, dono), lerAtrasadas(hoje)]);
+  // cada região é uma rota; ?regiao=mangaratiba,angra junta duas no mesmo dia
+  const comParada = ORDEM_REGIOES.filter((r) => todas.some((p) => p.regiao === r));
+  const pedidas = typeof sp.regiao === "string" ? sp.regiao.split(",").filter(ehRegiao) : [];
+  const abertasNaTela = comParada.filter((r) => pedidas.includes(r));
+  const regioes = abertasNaTela.length ? abertasNaTela : comParada.length === 1 ? comParada : [];
+  const paradas = todas.filter((p) => regioes.includes(p.regiao));
+  const buscasPendentes = await localizarParadas(paradas);
   const noMapa = paradas.filter((p) => p.ponto);
   const semPonto = paradas.filter((p) => !p.ponto);
   const abertas = noMapa.filter((p) => !p.feita);
@@ -228,9 +305,9 @@ export default async function Rotas({ searchParams }: PageProps<"/rotas">) {
   const minParado = ordem.reduce((s, p) => s + MINUTOS_POR_PARADA[p.tipo], 0);
   const entregas = paradas.filter((p) => p.tipo === "entrega");
   const caixas = entregas.filter((p) => !p.feita).reduce((s, p) => s + (p.caixas ?? 0), 0);
-  const receber = entregas.filter((p) => !p.feita).reduce((s, p) => s + (p.receber_centavos ?? 0), 0);
   const porForma = new Map<string, number>();
-  entregas.filter((p) => !p.feita && (p.receber_centavos ?? 0) > 0).forEach((p) => porForma.set(p.forma!, (porForma.get(p.forma!) ?? 0) + p.receber_centavos!));
+  entregas.filter((p) => !p.feita && p.status !== "novo" && (p.receber_centavos ?? 0) > 0).forEach((p) => porForma.set(p.forma!, (porForma.get(p.forma!) ?? 0) + p.receber_centavos!));
+  const cobrar = [...porForma.values()].reduce((s, v) => s + v, 0);
   const cidades = [...new Set(ordem.map((p) => p.cidade).filter(Boolean))];
   const links = origem ? linksGoogleMaps(origem, ordem.map((p) => p.ponto!), voltar) : [];
 
@@ -240,7 +317,19 @@ export default async function Rotas({ searchParams }: PageProps<"/rotas">) {
     ...feitas.map((p, i) => ({ lat: p.ponto!.lat, lng: p.ponto!.lng, numero: ordem.length + i + 1, titulo: p.titulo, tipo: p.tipo, feita: true, proxima: false })),
   ];
 
-  const q = (mudar: Record<string, string>) => `/rotas?${new URLSearchParams({ data, tipo, saida, ...(voltar ? {} : { voltar: "nao" }), ...mudar })}`;
+  const q = (mudar: Record<string, string>) => `/rotas?${new URLSearchParams({ data, tipo, saida, ...(voltar ? {} : { voltar: "nao" }), ...(pedidas.length ? { regiao: pedidas.join(",") } : {}), ...mudar })}`;
+  const rota = (r: RegiaoRota[]) => q({ regiao: r.join(",") });
+
+  const grupos = comParada.map((r) => {
+    const lista = todas.filter((p) => p.regiao === r);
+    const faltam = lista.filter((p) => !p.feita);
+    // sem ponto ainda: usa o centro da região para a estimativa
+    const pontos = faltam.map((p) => p.ponto ?? centroDe(r)).filter((p): p is Ponto => p != null);
+    return { regiao: r, lista, pontos, minutosParado: minutosParados(faltam), conta: contaDaRota(lista) };
+  });
+  const expediente = minutos(cfg.horario_fechamento) - minutos(saida);
+  const juncoes = origem ? rotasParaJuntar(origem, grupos, expediente) : [];
+  const conta = contaDaRota(paradas);
   const dias = [
     { valor: somarDias(hoje, -1), rotulo: "Ontem" },
     { valor: hoje, rotulo: "Hoje" },
@@ -253,24 +342,69 @@ export default async function Rotas({ searchParams }: PageProps<"/rotas">) {
       <Abas itens={dias.map((d) => ({ ...d, href: q({ data: d.valor }) }))} ativo={data} />
       <Abas
         itens={[
-          { valor: "juntos", rotulo: "🚚+🍨 Tudo junto", href: q({ tipo: "juntos" }) },
+          { valor: "juntos", rotulo: "🚚 + 🍨 Tudo", href: q({ tipo: "juntos" }) },
           { valor: "entregas", rotulo: "🚚 Entregas", href: q({ tipo: "entregas" }) },
           { valor: "degustacoes", rotulo: "🍨 Degustações", href: q({ tipo: "degustacoes" }) },
         ]}
         ativo={tipo}
       />
 
-      {paradas.length === 0 ? (
+      {comParada.length > 1 && (
+        <Abas
+          itens={[
+            { valor: "", rotulo: "Todas as rotas", href: q({ regiao: "" }) },
+            ...grupos.map((g) => ({ valor: g.regiao, rotulo: `${nomeRegiao(g.regiao)} (${g.lista.length})`, href: rota([g.regiao]) })),
+            ...(regioes.length > 1 ? [{ valor: regioes.join(","), rotulo: `🔗 ${regioes.map(nomeRegiao).join(" + ")}`, href: rota(regioes) }] : []),
+          ]}
+          ativo={regioes.join(",")}
+        />
+      )}
+
+      {todas.length === 0 ? (
         <Vazio>
           Nenhuma {tipo === "degustacoes" ? "degustação" : tipo === "entregas" ? "entrega" : "entrega nem degustação"} em {formatarData(data)}.
         </Vazio>
+      ) : regioes.length === 0 ? (
+        <div className="space-y-3">
+          {grupos.map((g) => (
+            <CartaoRegiao
+              key={g.regiao}
+              regiao={g.regiao}
+              conta={g.conta}
+              estimativa={origem && g.pontos.length ? estimarRota(origem, g.pontos, g.minutosParado) : null}
+              bairros={[...new Set(g.lista.map((p) => p.bairro).filter((b): b is string => !!b))]}
+              href={rota([g.regiao])}
+              dono={dono}
+            />
+          ))}
+          {juncoes.length > 0 && (
+            <Cartao className="space-y-2">
+              <h2 className="font-bold">🔗 Dá para juntar no mesmo dia</h2>
+              {juncoes.map((j) => (
+                <Link key={j.regioes.join()} href={rota(j.regioes)} className="flex items-center justify-between gap-3 rounded-xl bg-white/5 px-3 py-2.5 text-sm ring-1 ring-white/10">
+                  <span>
+                    <b>{j.regioes.map(nomeRegiao).join(" + ")}</b>
+                    <span className="block text-white/55">
+                      ~{km(Math.round(j.km))} em vez de {km(Math.round(j.kmSeparadas))} · {tempo(j.minutos)} no total
+                    </span>
+                  </span>
+                  <span className="whitespace-nowrap font-semibold text-amarelo">Ver rota →</span>
+                </Link>
+              ))}
+              <p className="text-xs text-white/45">
+                Conta com saída às {saida} e volta até {cfg.horario_fechamento}.
+              </p>
+            </Cartao>
+          )}
+        </div>
       ) : (
         <>
+          <h2 className="mb-2 text-lg font-extrabold">Rota de {regioes.map(nomeRegiao).join(" + ")}</h2>
           <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
             <Numero rotulo="Paradas" valor={`${ordem.length}${feitas.length ? ` + ${feitas.length} ✓` : ""}`} detalhe={cidades.join(", ") || undefined} destaque />
             <Numero rotulo={pelaRua ? "Km pela rua" : "Km (estimado)"} valor={km(kmTotal)} detalhe={voltar ? "ida e volta" : "só ida"} />
             <Numero rotulo="Tempo total" valor={tempo(minDirigindo + minParado)} detalhe={`${tempo(minDirigindo)} dirigindo`} />
-            <Numero rotulo="Caixas a entregar" valor={caixas} detalhe={receber ? `${formatarReais(receber)} a receber` : undefined} />
+            <Numero rotulo="Caixas a entregar" valor={caixas} detalhe={cobrar ? `${formatarReais(cobrar)} a cobrar` : undefined} />
           </div>
           {porForma.size > 0 && (
             <Cartao className="mb-3 text-sm">
@@ -279,6 +413,8 @@ export default async function Rotas({ searchParams }: PageProps<"/rotas">) {
               {porForma.get("dinheiro") ? <span className="text-amarelo"> · leve troco</span> : null}
             </Cartao>
           )}
+
+          {conta.entregas > 0 && <FechamentoRota conta={conta} dono={dono} />}
 
           {origem ? (
             <div className="mb-3">
@@ -299,6 +435,7 @@ export default async function Rotas({ searchParams }: PageProps<"/rotas">) {
             <form className="flex flex-wrap items-end gap-2 text-sm" action="/rotas">
               <input type="hidden" name="data" value={data} />
               <input type="hidden" name="tipo" value={tipo} />
+              <input type="hidden" name="regiao" value={regioes.join(",")} />
               <label>
                 <span className="block text-white/55">Saída</span>
                 <input type="time" name="saida" defaultValue={saida} className="min-h-10 rounded-xl border border-white/15 bg-white/[0.06] px-2" />
@@ -347,7 +484,93 @@ export default async function Rotas({ searchParams }: PageProps<"/rotas">) {
           )}
         </>
       )}
+
+      {atrasadas.length > 0 && (
+        <details className="mt-5 rounded-2xl bg-orange-400/10 p-4 ring-1 ring-orange-400/30">
+          <summary className="cursor-pointer font-bold text-orange-200">
+            ⚠️ {atrasadas.length === 1 ? "1 entrega de dia passado sem baixa" : `${atrasadas.length} entregas de dias passados sem baixa`}
+          </summary>
+          <div className="mt-2 divide-y divide-white/5 text-sm">
+            {atrasadas.map((a) => (
+              <Link key={a.id} href={`/pedidos/${a.id}`} className="flex justify-between gap-3 py-2">
+                <span className="min-w-0 truncate">
+                  {formatarData(a.data).slice(0, 5)} · nº {a.numero} · {a.nome}
+                </span>
+                <span className="whitespace-nowrap text-white/60">
+                  {STATUS[a.status]?.nome ?? a.status} · {formatarReais(a.total)}
+                </span>
+              </Link>
+            ))}
+          </div>
+        </details>
+      )}
     </Pagina>
+  );
+}
+
+type Conta = ReturnType<typeof contaDaRota>;
+
+function CartaoRegiao({ regiao, conta, estimativa, bairros, href, dono }: { regiao: RegiaoRota; conta: Conta; estimativa: { km: number; minutos: number } | null; bairros: string[]; href: string; dono: boolean }) {
+  const paradas = conta.entregas + conta.degustacoes;
+  return (
+    <Link href={href} className="block">
+      <Cartao className="space-y-1">
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 className="text-lg font-extrabold">{nomeRegiao(regiao)}</h2>
+          <span className="whitespace-nowrap font-bold text-amarelo">
+            {paradas} parada{paradas === 1 ? "" : "s"} →
+          </span>
+        </div>
+        {bairros.length > 0 && <div className="truncate text-sm text-white/55">{bairros.join(", ")}</div>}
+        <div className="text-sm">
+          <b>{conta.caixas} caixas</b>
+          {conta.degustacoes > 0 && ` · ${conta.degustacoes} degustação(ões)`}
+          {estimativa && <span className="text-white/60"> · ~{km(Math.round(estimativa.km))} · {tempo(estimativa.minutos)}</span>}
+        </div>
+        <div className="text-sm text-white/60">
+          Vendido {formatarReais(conta.vendido)}
+          {conta.receber > 0 && ` · falta receber ${formatarReais(conta.receber)}`}
+          {dono && conta.lucro + conta.lucroReceber > 0 && ` · lucro ${formatarReais(conta.lucro + conta.lucroReceber)}`}
+        </div>
+        {conta.aConfirmar > 0 && (
+          <div className="text-sm font-semibold text-orange-200">
+            {conta.aConfirmar} pedido(s) falta confirmar · {formatarReais(conta.valorAConfirmar)}
+          </div>
+        )}
+        {conta.feitas > 0 && <div className="text-sm text-emerald-300">{conta.feitas} de {paradas} concluída(s)</div>}
+        {regiao === "outras" && <div className="text-sm text-orange-200">Endereço sem cidade reconhecida: confira o cadastro do cliente.</div>}
+      </Cartao>
+    </Link>
+  );
+}
+
+function FechamentoRota({ conta, dono }: { conta: Conta; dono: boolean }) {
+  const linhas: [string, number, string][] = [
+    ["Vendido nesta rota", conta.vendido, ""],
+    ["Já recebido", conta.vendido - conta.receber, "text-emerald-300"],
+    ["Falta receber", conta.receber, conta.receber > 0 ? "text-orange-200" : ""],
+    ...(dono
+      ? ([
+          ["Lucro já no bolso", conta.lucro, "text-emerald-300"],
+          ["Lucro que entra quando pagarem", conta.lucroReceber, ""],
+        ] as [string, number, string][])
+      : []),
+  ];
+  return (
+    <Cartao className="mb-3 space-y-1 text-sm tabular-nums">
+      <h3 className="font-bold">Conta da rota</h3>
+      {linhas.map(([rotulo, valor, cor]) => (
+        <div key={rotulo} className="flex justify-between gap-3">
+          <span className="text-white/60">{rotulo}</span>
+          <span className={`font-semibold ${cor}`}>{formatarReais(valor)}</span>
+        </div>
+      ))}
+      {conta.aConfirmar > 0 && (
+        <p className="pt-1 text-orange-200">
+          Fora da conta: {conta.aConfirmar} pedido(s) que falta confirmar ({formatarReais(conta.valorAConfirmar)}).
+        </p>
+      )}
+    </Cartao>
   );
 }
 
@@ -382,9 +605,9 @@ function CartaoParada({ p, numero, chegada, proxima, trecho }: { p: Parada; nume
             <div className="mt-1 text-sm">
               <b>{p.caixas} caixa(s)</b>
               {p.itens && <span className="text-white/60"> · {p.itens}</span>}
-              {p.feita ? null : (p.receber_centavos ?? 0) > 0 ? (
+              {(p.receber_centavos ?? 0) > 0 ? (
                 <div className="font-semibold text-amarelo">
-                  Cobrar {formatarReais(p.receber_centavos!)} · {PAGAMENTO[p.forma!] ?? p.forma}
+                  {p.feita ? "Entregue, falta receber" : p.fiado ? "Fiado" : "Cobrar"} {formatarReais(p.receber_centavos!)} · {PAGAMENTO[p.forma!] ?? p.forma}
                 </div>
               ) : (
                 <div className="text-emerald-300">Já pago</div>
@@ -417,7 +640,12 @@ function CartaoParada({ p, numero, chegada, proxima, trecho }: { p: Parada; nume
             </a>
           )}
           {!degustacao && p.status === "separado" && <BotaoAvancar id={p.id} status="saiu_para_entrega" rotulo="Saiu" />}
-          {!degustacao && p.status === "saiu_para_entrega" && <BotaoAvancar id={p.id} status="entregue" rotulo="Entregue ✓" />}
+          {!degustacao && p.status === "saiu_para_entrega" && (p.fiado || !p.receber_centavos) && <BotaoAvancar id={p.id} status="entregue" rotulo="Entregue ✓" />}
+          {!degustacao && p.status === "saiu_para_entrega" && !p.fiado && (p.receber_centavos ?? 0) > 0 && (
+            <div className="col-span-2 sm:col-span-4">
+              <EntregarReceber id={p.id} valor={p.receber_centavos!} forma={p.forma!} />
+            </div>
+          )}
           {!degustacao && p.status && ["novo", "confirmado"].includes(p.status) && (
             <Link href={`/pedidos/${p.id}`} className="flex min-h-11 items-center justify-center rounded-xl text-sm text-orange-200 ring-1 ring-orange-400/40">
               {p.status === "novo" ? "Falta confirmar" : "Falta separar"}

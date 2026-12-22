@@ -8,6 +8,7 @@ import { lerReais, percentualDe } from "@/lib/regras/dinheiro";
 import { ORIGENS_VENDA, calcularPedido, precoConsumidor, precoDeCusto, type FormaPagamento, type OrigemVenda, type RegraDesconto, type TipoPedido } from "@/lib/regras/pedido";
 import { normalizarWhatsapp } from "@/lib/regras/telefone";
 import { exigirEquipe, exigirUsuario } from "@/lib/sessao";
+import { ligarVendaAoLead } from "@/lib/venda-do-lead";
 
 export type EnvioPedido = {
   id?: string;
@@ -163,6 +164,7 @@ export async function salvarPedido(envio: EnvioPedido): Promise<RespostaPedido> 
       );
       return r.id;
     });
+    if (envio.confirmar) await fecharLead(id);
     revalidatePath("/pedidos");
     revalidatePath("/");
     return { ok: true, id };
@@ -214,12 +216,18 @@ export async function mudarStatus(_: EstadoAcao, dados: FormData): Promise<Estad
   } catch (e) {
     return { erro: mensagemDoBanco(e) };
   }
+  if (status !== "cancelado") await fecharLead(id);
   revalidatePath("/pedidos");
   revalidatePath(`/pedidos/${id}`);
   revalidatePath("/separacao");
   revalidatePath("/rotas");
   revalidatePath("/");
   return null;
+}
+
+/** Liga a venda ao lead depois de gravar: se falhar, o pedido confirmado continua valendo. */
+async function fecharLead(pedidoId: string) {
+  await ligarVendaAoLead(consultar, pedidoId).catch((e) => console.error("ligar venda ao lead", e));
 }
 
 type Consulta = <T = Record<string, unknown>>(sql: string, params?: unknown[]) => Promise<T[]>;
