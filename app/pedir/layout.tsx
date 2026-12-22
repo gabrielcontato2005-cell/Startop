@@ -9,6 +9,16 @@ export const metadata: Metadata = {
   // o cliente pode pôr o catálogo na tela inicial do celular, como um app (ícone "StarTop Pedir")
   manifest: "/pedir/manifest.webmanifest",
   appleWebApp: { capable: true, title: "StarTop Pedir", statusBarStyle: "black-translucent" },
+  // prévia do link no WhatsApp: a marca StarTop (mesmo visual da foto de perfil do WhatsApp).
+  // Trocou a imagem? Use um nome de arquivo novo: o WhatsApp guarda a prévia antiga em cache.
+  metadataBase: new URL((process.env.SITE_URL || "https://startop-nu.vercel.app").replace(/\/$/, "")),
+  openGraph: {
+    type: "website",
+    siteName: "StarTop Açaí",
+    title: "StarTop Açaí · Catálogo e pedidos",
+    description: "Açaí e sorvete. Escolha os sabores, faça seu pedido e receba no dia seguinte.",
+    images: [{ url: "/pedir/previa-marca.jpg", width: 1200, height: 630, alt: "StarTop Açaí · Catálogo e pedidos" }],
+  },
 };
 
 export const viewport: Viewport = { themeColor: "#2a0725", colorScheme: "dark" };

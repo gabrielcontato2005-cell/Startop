@@ -1,6 +1,6 @@
 // Service worker simples: guarda os arquivos estáticos para o app abrir rápido.
 // Páginas e dados sempre vêm da internet (pedido exige conexão no MVP).
-const CACHE = "startop-v2";
+const CACHE = "startop-v3";
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => {
@@ -35,8 +35,8 @@ self.addEventListener("push", (e) => {
   e.waitUntil(
     self.registration.showNotification(d.titulo || "StarTop", {
       body: d.corpo || "",
-      icon: "/icon-192.png",
-      badge: "/icon-192.png",
+      icon: "/icone-marca-192.png",
+      badge: "/icone-marca-192.png",
       tag: d.tag || "startop",
       renotify: true,
       requireInteraction: true,

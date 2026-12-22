@@ -78,7 +78,7 @@ export default function InstalarApp({ publico, fechavel = true, children, compac
     return (
       <div className="flex items-center gap-3 rounded-2xl bg-gradient-to-br from-violet-500/20 to-amarelo/10 p-2.5 ring-1 ring-amarelo/30">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={publico === "cliente" ? "/pedir/icon-192.png" : "/icon-192.png"} alt="" className="h-9 w-9 shrink-0 rounded-lg" />
+        <img src={publico === "cliente" ? "/pedir/icone-marca-192.png" : "/icone-marca-192.png"} alt="" className="h-9 w-9 shrink-0 rounded-lg" />
         <button onClick={() => (podeInstalar ? instalar() : setExpandido(true))} className="min-w-0 flex-1 text-left text-sm leading-tight">
           <b>📲 {t.titulo}</b>
           <span className="block text-xs font-bold text-amarelo">{podeInstalar ? "Instalar agora ›" : "Ver como, em 3 toques ›"}</span>
@@ -101,7 +101,7 @@ export default function InstalarApp({ publico, fechavel = true, children, compac
       )}
       <div className="flex gap-3 pr-6">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={publico === "cliente" ? "/pedir/icon-192.png" : "/icon-192.png"} alt="" className="h-12 w-12 shrink-0 rounded-xl shadow" />
+        <img src={publico === "cliente" ? "/pedir/icone-marca-192.png" : "/icone-marca-192.png"} alt="" className="h-12 w-12 shrink-0 rounded-xl shadow" />
         <div>
           <div className="font-extrabold">📲 {t.titulo}</div>
           <p className="text-sm text-white/65">{t.sub}</p>
