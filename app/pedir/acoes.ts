@@ -31,7 +31,7 @@ const Entrada = z.object({
   uf: z.string().trim().max(2).optional().default(""),
   tipo: z.enum(["entrega", "retirada"]),
   forma_pagamento: z.enum(["pix", "dinheiro", "cartao_credito"]),
-  data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Escolha o dia."),
+  data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Escolha o dia.").refine(dataExiste, "Escolha o dia."),
   observacoes: z.string().trim().max(500).optional().default(""),
   itens: z.array(z.object({ produto_id: z.uuid(), quantidade: z.number().int().min(0).max(500) })).max(100),
   busca: z.string().max(2000).optional().default(""),
@@ -229,7 +229,7 @@ const Alteracao = z.object({
   codigo: z.string().max(20),
   tipo: z.enum(["entrega", "retirada"]),
   forma_pagamento: z.enum(["pix", "dinheiro", "cartao_credito"]),
-  data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Escolha o dia."),
+  data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Escolha o dia.").refine(dataExiste, "Escolha o dia."),
   observacoes: z.string().trim().max(500).optional().default(""),
   itens: z.array(z.object({ produto_id: z.uuid(), quantidade: z.number().int().min(0).max(500) })).max(100),
 });
@@ -237,7 +237,13 @@ const Alteracao = z.object({
 export type EntradaAlteracao = z.input<typeof Alteracao>;
 
 /** Notas automáticas que são refeitas a cada alteração (as outras linhas da observação ficam). */
-const NOTA_REFEITA = /^(Abaixo do mínimo|Taxa de entrega a definir|✏️ Alterado pelo cliente|Obs\. na alteração|🎁 Desconto de 1º pedido|Sem desconto de 1º pedido)/;
+/** "2026-13-45" passa no formato mas não existe: confere se a data volta igual. */
+function dataExiste(s: string) {
+  const d = new Date(`${s}T12:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
+const NOTA_REFEITA = /^(Abaixo do mínimo|1º pedido abaixo do mínimo|Taxa de entrega a definir|✏️ Alterado pelo cliente|Obs\. na alteração|🎁 Desconto de 1º pedido|Sem desconto de 1º pedido)/;
 
 /**
  * O cliente corrige o próprio pedido pelo link de acompanhamento. Só vale enquanto o pedido está "novo"
@@ -305,10 +311,16 @@ export async function alterarPedidoCatalogo(entrada: EntradaAlteracao): Promise<
       if (calc.itens.length === 0) throw new ErroDoCliente("Deixe pelo menos um sabor. Para cancelar, fale no WhatsApp.");
 
       const quando = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date());
+      // 1º pedido aceito abaixo do mínimo continua com a nota de 1º pedido (não vira "abaixo do mínimo" comum)
+      const era1Abaixo = (p.observacoes ?? "").split("\n").some((l) => l.startsWith("1º pedido abaixo do mínimo"));
       const notas = [
         ...(p.observacoes ?? "").split("\n").filter((l) => l && !NOTA_REFEITA.test(l)),
         d.observacoes ? `Obs. na alteração: ${d.observacoes}` : "",
-        calc.abaixo_do_minimo ? `Abaixo do mínimo de ${calc.pedido_minimo} caixas para a distância.` : "",
+        calc.abaixo_do_minimo
+          ? era1Abaixo
+            ? `1º pedido abaixo do mínimo de ${calc.pedido_minimo} caixas: aceitar e encaixar no dia de rota da região (avisar o dia ao cliente).`
+            : `Abaixo do mínimo de ${calc.pedido_minimo} caixas para a distância.`
+          : "",
         p.distancia_km == null && d.tipo === "entrega" ? "Taxa de entrega a definir (cliente sem distância no cadastro)." : "",
         notaPrimeiroPedido(calc.total_caixas, calc.desconto_pedido_centavos, p.novo_na_promo && !direito1, d.tipo === "entrega"),
         `✏️ Alterado pelo cliente no catálogo em ${quando}.`,
