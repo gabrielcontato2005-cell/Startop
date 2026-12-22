@@ -17,6 +17,7 @@ import { foraDoRaio, pedidoMinimo, taxaEntregaSugerida } from "@/lib/regras/entr
 import { lerOrigem } from "@/lib/regras/lead";
 import { calcularPedido } from "@/lib/regras/pedido";
 import { normalizarWhatsapp } from "@/lib/regras/telefone";
+import { descontoPrimeiroPedido, mesmoEndereco, PRIMEIRO_PEDIDO, type Endereco } from "@/lib/regras/primeiro-pedido";
 
 const Entrada = z.object({
   whatsapp: z.string().trim().min(8, "Informe o WhatsApp com DDD.").max(30),
@@ -116,20 +117,26 @@ export async function enviarPedidoCatalogo(entrada: EntradaPedidoCatalogo): Prom
         cliente = { ...cliente, distancia_km: kmCalculado };
       }
 
-      const calc = calcularPedido(
-        {
-          itens: d.itens,
-          tipo: d.tipo,
-          forma_pagamento: d.forma_pagamento,
-          distancia_km: cliente.distancia_km,
-          pedido_minimo_manual: cliente.pedido_minimo_manual,
-          taxa_entrega_centavos: null,
-          hora_agendada: null,
-        },
-        produtos,
-        regras,
-        cfg,
-      );
+      const direito1 = !cliente.ja_comprava && (await temDireitoPrimeiroPedido(q, { clienteId: cliente.id, whatsapp, endereco: d, excetoPedido: null }));
+      const calcular = (desconto_pedido_centavos: number) =>
+        calcularPedido(
+          {
+            itens: d.itens,
+            tipo: d.tipo,
+            forma_pagamento: d.forma_pagamento,
+            distancia_km: cliente.distancia_km,
+            pedido_minimo_manual: cliente.pedido_minimo_manual,
+            taxa_entrega_centavos: null,
+            hora_agendada: null,
+            desconto_pedido_centavos,
+          },
+          produtos,
+          regras,
+          cfg,
+        );
+      let calc = calcular(0);
+      const desconto1 = descontoPrimeiroPedido(calc.total_caixas, direito1, d.tipo === "entrega");
+      if (desconto1 > 0) calc = calcular(desconto1);
       if (calc.itens.length === 0) throw new ErroDoCliente("Escolha pelo menos um sabor.");
 
       // o que o cliente escreveu e não bate com o cadastro vai na observação, para a equipe conferir
@@ -143,6 +150,7 @@ export async function enviarPedidoCatalogo(entrada: EntradaPedidoCatalogo): Prom
             : `1º pedido abaixo do mínimo de ${calc.pedido_minimo} caixas: aceitar e encaixar no dia de rota da região (avisar o dia ao cliente).`
           : "",
         cliente.distancia_km == null && d.tipo === "entrega" ? "Taxa de entrega a definir (cliente sem distância no cadastro)." : "",
+        notaPrimeiroPedido(calc.total_caixas, calc.desconto_pedido_centavos, !cliente.ja_comprava && !direito1, d.tipo === "entrega"),
       ].filter(Boolean);
 
       const pedido = {
@@ -229,7 +237,7 @@ const Alteracao = z.object({
 export type EntradaAlteracao = z.input<typeof Alteracao>;
 
 /** Notas automáticas que são refeitas a cada alteração (as outras linhas da observação ficam). */
-const NOTA_REFEITA = /^(Abaixo do mínimo|Taxa de entrega a definir|✏️ Alterado pelo cliente|Obs\. na alteração)/;
+const NOTA_REFEITA = /^(Abaixo do mínimo|Taxa de entrega a definir|✏️ Alterado pelo cliente|Obs\. na alteração|🎁 Desconto de 1º pedido|Sem desconto de 1º pedido)/;
 
 /**
  * O cliente corrige o próprio pedido pelo link de acompanhamento. Só vale enquanto o pedido está "novo"
@@ -255,31 +263,45 @@ export async function alterarPedidoCatalogo(entrada: EntradaAlteracao): Promise<
       const [p] = await q<{
         id: string; numero: number; status: string; observacoes: string | null; data: string; cliente_id: string;
         distancia_km: number | null; pedido_minimo_manual: number | null; nome_loja: string;
+        whatsapp: string | null; cep: string | null; logradouro: string | null; numero_end: string | null; novo_na_promo: boolean;
       }>(
-        `select p.id, p.numero, p.status, p.observacoes, p.data_agendada::text as data, p.cliente_id, c.distancia_km, c.pedido_minimo_manual, c.nome_loja
+        `select p.id, p.numero, p.status, p.observacoes, p.data_agendada::text as data, p.cliente_id, c.distancia_km, c.pedido_minimo_manual, c.nome_loja,
+                c.whatsapp, c.cep, c.logradouro, c.numero as numero_end, p.criado_em >= $2::timestamptz as novo_na_promo
            from pedidos p join clientes c on c.id = p.cliente_id
           where p.codigo_acompanhamento = $1 and p.canal = 'catalogo' for update of p`,
-        [d.codigo],
+        [d.codigo, PRIMEIRO_PEDIDO.desde],
       );
       if (!p) throw new ErroDoCliente("Pedido não encontrado.");
       if (p.status !== "novo") throw new ErroDoCliente("Este pedido já foi confirmado. Para mudar, fale com a gente no WhatsApp.");
       // trocar de dia só para amanhã em diante (manter o dia que já estava pode)
       if (d.data !== p.data && d.data <= hoje) throw new ErroDoCliente("Os pedidos são com 1 dia de antecedência: escolha de amanhã em diante.");
 
-      const calc = calcularPedido(
-        {
-          itens: d.itens,
-          tipo: d.tipo,
-          forma_pagamento: d.forma_pagamento,
-          distancia_km: p.distancia_km,
-          pedido_minimo_manual: p.pedido_minimo_manual,
-          taxa_entrega_centavos: null,
-          hora_agendada: null,
-        },
-        produtos,
-        regras,
-        cfg,
-      );
+      // pedido feito antes da promoção existir não ganha o desconto ao ser alterado
+      const direito1 = p.novo_na_promo && (await temDireitoPrimeiroPedido(q, {
+        clienteId: p.cliente_id,
+        whatsapp: p.whatsapp,
+        endereco: { cep: p.cep, logradouro: p.logradouro, numero: p.numero_end },
+        excetoPedido: p.id,
+      }));
+      const calcular = (desconto_pedido_centavos: number) =>
+        calcularPedido(
+          {
+            itens: d.itens,
+            tipo: d.tipo,
+            forma_pagamento: d.forma_pagamento,
+            distancia_km: p.distancia_km,
+            pedido_minimo_manual: p.pedido_minimo_manual,
+            taxa_entrega_centavos: null,
+            hora_agendada: null,
+            desconto_pedido_centavos,
+          },
+          produtos,
+          regras,
+          cfg,
+        );
+      let calc = calcular(0);
+      const desconto1 = descontoPrimeiroPedido(calc.total_caixas, direito1, d.tipo === "entrega");
+      if (desconto1 > 0) calc = calcular(desconto1);
       if (calc.itens.length === 0) throw new ErroDoCliente("Deixe pelo menos um sabor. Para cancelar, fale no WhatsApp.");
 
       const quando = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date());
@@ -288,6 +310,7 @@ export async function alterarPedidoCatalogo(entrada: EntradaAlteracao): Promise<
         d.observacoes ? `Obs. na alteração: ${d.observacoes}` : "",
         calc.abaixo_do_minimo ? `Abaixo do mínimo de ${calc.pedido_minimo} caixas para a distância.` : "",
         p.distancia_km == null && d.tipo === "entrega" ? "Taxa de entrega a definir (cliente sem distância no cadastro)." : "",
+        notaPrimeiroPedido(calc.total_caixas, calc.desconto_pedido_centavos, p.novo_na_promo && !direito1, d.tipo === "entrega"),
         `✏️ Alterado pelo cliente no catálogo em ${quando}.`,
       ].filter(Boolean);
 
@@ -364,4 +387,79 @@ export async function calcularEntrega(endereco: z.input<typeof EnderecoEntrega>)
 
 function semEntrega(data: string) {
   return `Não entregamos em ${formatarData(data)} (${motivoSemEntrega(data)}). O próximo dia com entrega é ${formatarData(proximoDiaComEntrega(data))}.`;
+}
+
+type Consulta = <L = Record<string, unknown>>(sql: string, params?: unknown[]) => Promise<L[]>;
+
+/**
+ * 1º pedido de verdade: nem a loja, nem o WhatsApp, nem o endereço já tiveram pedido (fora os cancelados).
+ * Evita o mesmo cliente pegar o desconto de novo com outro cadastro.
+ */
+async function temDireitoPrimeiroPedido(
+  q: Consulta,
+  o: { clienteId: string | null; whatsapp: string | null; endereco: Endereco; excetoPedido: string | null },
+): Promise<boolean> {
+  const [ja] = await q<{ sim: boolean }>(
+    `select exists (
+       select 1 from pedidos p join clientes c on c.id = p.cliente_id
+        where p.status <> 'cancelado' and ($3::uuid is null or p.id <> $3)
+          and (p.cliente_id = $1::uuid or ($2::text is not null and c.whatsapp = $2))
+     ) as sim`,
+    [o.clienteId, o.whatsapp, o.excetoPedido],
+  );
+  if (ja?.sim) return false;
+  const digitos = (o.endereco.numero ?? "").replace(/\D/g, "");
+  if (!o.endereco.logradouro && !o.endereco.cep) return true;
+  // mesmo número da casa em outro cadastro com pedido: confere a rua (ou o CEP) já normalizada
+  const outros = await q<Endereco>(
+    `select c.cep, c.logradouro, c.numero from clientes c
+      where ($1::uuid is null or c.id <> $1) and regexp_replace(coalesce(c.numero, ''), '\\D', '', 'g') = $2
+        and exists (select 1 from pedidos p where p.cliente_id = c.id and p.status <> 'cancelado' and ($3::uuid is null or p.id <> $3))`,
+    [o.clienteId, digitos, o.excetoPedido],
+  );
+  return !outros.some((e) => mesmoEndereco(e, o.endereco));
+}
+
+function notaPrimeiroPedido(caixas: number, aplicado: number, semDireito: boolean, entrega: boolean) {
+  if (aplicado > 0) return `🎁 Desconto de 1º pedido: ${formatarReais(aplicado)} no total (${PRIMEIRO_PEDIDO.minimo_caixas}+ caixas).`;
+  if (semDireito && caixas >= PRIMEIRO_PEDIDO.minimo_caixas && entrega) return "Sem desconto de 1º pedido: o WhatsApp ou o endereço já teve pedido.";
+  return "";
+}
+
+const Conferencia = z.object({
+  whatsapp: z.string().max(30).default(""),
+  cep: z.string().max(12).default(""),
+  logradouro: z.string().max(120).default(""),
+  numero: z.string().max(20).default(""),
+  /** alterando um pedido: confere pelo cadastro dele, sem contar o próprio pedido */
+  codigo: z.string().max(20).default(""),
+});
+
+/** O catálogo pergunta se o desconto do 1º pedido vale para este WhatsApp e endereço (o servidor confere de novo ao gravar). */
+export async function conferirPrimeiroPedido(dados: z.input<typeof Conferencia>): Promise<boolean | null> {
+  const v = Conferencia.safeParse(dados);
+  if (!v.success) return null;
+  try {
+    if (v.data.codigo) {
+      if (!ehCodigo(v.data.codigo)) return null;
+      return await emTransacao(async (q) => {
+        const [p] = await q<{ id: string; cliente_id: string; whatsapp: string | null; cep: string | null; logradouro: string | null; numero: string | null; novo: boolean }>(
+          `select p.id, p.cliente_id, c.whatsapp, c.cep, c.logradouro, c.numero, p.criado_em >= $2::timestamptz as novo
+             from pedidos p join clientes c on c.id = p.cliente_id where p.codigo_acompanhamento = $1 and p.canal = 'catalogo'`,
+          [v.data.codigo, PRIMEIRO_PEDIDO.desde],
+        );
+        if (!p?.novo) return false;
+        return temDireitoPrimeiroPedido(q, { clienteId: p.cliente_id, whatsapp: p.whatsapp, endereco: p, excetoPedido: p.id });
+      });
+    }
+    const whatsapp = normalizarWhatsapp(v.data.whatsapp);
+    if (!whatsapp) return null;
+    return await emTransacao(async (q) => {
+      const [c] = await q<{ id: string }>(`select id from clientes where whatsapp = $1 limit 1`, [whatsapp]);
+      return temDireitoPrimeiroPedido(q, { clienteId: c?.id ?? null, whatsapp, endereco: v.data, excetoPedido: null });
+    });
+  } catch (e) {
+    console.error(e);
+    return null;
+  }
 }

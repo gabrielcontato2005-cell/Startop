@@ -9,9 +9,10 @@ import { motivoSemEntrega, proximoDiaComEntrega } from "@/lib/regras/funcionamen
 import { formatarData, somarDias } from "@/lib/regras/horario";
 import { CAMPOS_ORIGEM } from "@/lib/regras/lead";
 import { calcularDescontos, type RegraDesconto } from "@/lib/regras/pedido";
+import { descontoPrimeiroPedido, PRIMEIRO_PEDIDO } from "@/lib/regras/primeiro-pedido";
 import { linkWhatsapp } from "@/lib/regras/telefone";
 import InstalarApp from "@/components/instalar-app";
-import { alterarPedidoCatalogo, calcularEntrega, enviarPedidoCatalogo, type ResultadoEntrega } from "./acoes";
+import { alterarPedidoCatalogo, calcularEntrega, conferirPrimeiroPedido, enviarPedidoCatalogo, type ResultadoEntrega } from "./acoes";
 
 export type ItemCatalogo = {
   id: string;
@@ -154,6 +155,8 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
   const [aberto, setAberto] = useState<ItemCatalogo | null>(null);
   const [enviando, iniciar] = useTransition();
   const [frete, setFrete] = useState<ResultadoEntrega | "calculando">(null);
+  // desconto do 1º pedido: o servidor diz se este WhatsApp/endereço ainda não pediu (e confere de novo ao gravar)
+  const [direito1, setDireito1] = useState<boolean | null>(null);
   const inicio = useRef(0);
 
   // volta com o que a pessoa já tinha: dados da loja, carrinho e pedidos anteriores (só neste aparelho)
@@ -197,6 +200,21 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
     };
   }, [tela, tipo, editando, cep, logradouro, numero, bairro, cidade, uf]);
 
+  const zap = dados.whatsapp;
+  useEffect(() => {
+    if (tela !== "dados" || tipo !== "entrega") return;
+    if (!editando && (zap.replace(/\D/g, "").length < 10 || (!logradouro && !cep))) return;
+    let valido = true;
+    const t = setTimeout(async () => {
+      const r = await conferirPrimeiroPedido(editando ? { codigo: editando.codigo } : { whatsapp: zap, cep, logradouro, numero }).catch(() => null);
+      if (valido) setDireito1(r);
+    }, 900);
+    return () => {
+      valido = false;
+      clearTimeout(t);
+    };
+  }, [tela, tipo, editando, zap, cep, logradouro, numero]);
+
   const abasComItens = ABAS.filter((a) => itens.some((i) => i.categoria === a.id));
   const termo = sem(busca.trim());
   const tamanhosDaAba = useMemo(
@@ -227,10 +245,12 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
   const descontos = calcularDescontos(escolhidos, produtos, regras);
   const subtotal = escolhidos.reduce((s, i) => s + produtos.get(i.produto_id)!.preco_centavos * i.quantidade, 0);
   const desconto = [...descontos.values()].reduce((s, v) => s + v, 0);
-  const acrescimo = pagamento === "cartao_credito" ? percentualDe(subtotal - desconto, cartaoPct) : 0;
-  const taxaEntrega = tipo === "entrega" && frete && frete !== "calculando" ? frete.taxa_centavos : 0;
-  const total = subtotal - desconto + acrescimo + taxaEntrega;
   const caixas = escolhidos.reduce((s, i) => s + (produtos.get(i.produto_id)!.categoria === "outros" ? 0 : i.quantidade), 0);
+  const desconto1 = Math.min(descontoPrimeiroPedido(caixas, direito1 === true, tipo === "entrega"), subtotal - desconto);
+  const acrescimo = pagamento === "cartao_credito" ? percentualDe(subtotal - desconto - desconto1, cartaoPct) : 0;
+  const taxaEntrega = tipo === "entrega" && frete && frete !== "calculando" ? frete.taxa_centavos : 0;
+  const total = subtotal - desconto - desconto1 + acrescimo + taxaEntrega;
+  const semDireito1 = tipo === "entrega" && direito1 === false && caixas >= PRIMEIRO_PEDIDO.minimo_caixas;
   const unidades = escolhidos.reduce((s, i) => s + i.quantidade, 0);
 
   const mudar = (id: string, delta: number) => setQtd((q) => ({ ...q, [id]: Math.max(0, Math.min(500, (q[id] ?? 0) + delta)) }));
@@ -451,9 +471,18 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
               {aviso && <p className="col-span-6 text-sm text-white/60">{aviso}</p>}
               {frete === "calculando" && <p className="col-span-6 text-sm text-white/60">Calculando a distância pelo mapa…</p>}
               {frete && frete !== "calculando" && (
-                <p className="col-span-6 rounded-xl bg-white/[0.04] p-3 text-sm ring-1 ring-white/10">
-                  🚚 <b>{String(frete.km).replace(".", ",")} km</b> da loja até você
-                  {frete.taxa_centavos > 0 ? <> · entrega <b>{formatarReais(frete.taxa_centavos)}</b></> : null}
+                <div className="col-span-6 rounded-2xl bg-white/[0.05] p-3 text-sm ring-1 ring-white/15">
+                  <div className="grid grid-cols-2 gap-2 text-center">
+                    <div className="rounded-xl bg-black/20 px-2 py-2">
+                      <span className="block text-xs text-white/55">📍 Distância</span>
+                      <b className="text-xl">{String(frete.km).replace(".", ",")} km</b>
+                    </div>
+                    <div className="rounded-xl bg-black/20 px-2 py-2">
+                      <span className="block text-xs text-white/55">🚚 Entrega</span>
+                      <b className="text-xl text-amarelo">{frete.taxa_centavos > 0 ? formatarReais(frete.taxa_centavos) : "grátis"}</b>
+                    </div>
+                  </div>
+                  <span className="mt-2 block text-center text-xs text-white/55">A taxa é pela distância da nossa loja até você.</span>
                   {frete.minimo != null && (
                     <span className={`mt-1 block ${caixas < frete.minimo ? "text-amber-200" : "text-white/70"}`}>
                       📦 Pedido mínimo para essa distância: <b>{frete.minimo} {frete.minimo === 1 ? "caixa" : "caixas"}</b>
@@ -461,7 +490,7 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
                     </span>
                   )}
                   {frete.fora_do_raio && <span className="mt-1 block text-amber-200">Fora da nossa área de entrega: a equipe confirma no WhatsApp.</span>}
-                </p>
+                </div>
               )}
             </div>
           )}
@@ -524,6 +553,7 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
           <section className="mt-5 space-y-1 rounded-2xl bg-white/[0.04] p-4 text-sm ring-1 ring-white/10">
             <Linha rotulo="Produtos" valor={formatarReais(subtotal)} />
             {desconto > 0 && <Linha rotulo="Desconto por volume" valor={`− ${formatarReais(desconto)}`} cor="text-emerald-300" />}
+            {desconto1 > 0 && <Linha rotulo="🎁 Desconto do 1º pedido" valor={`− ${formatarReais(desconto1)}`} cor="text-emerald-300" />}
             {acrescimo > 0 && <Linha rotulo={`Cartão (+${cartaoPct}%)`} valor={formatarReais(acrescimo)} />}
             {entrega &&
               (taxaEntrega > 0 ? (
@@ -536,6 +566,19 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
               <span className="tabular-nums text-amarelo">{formatarReais(total)}</span>
             </div>
           </section>
+
+          {semDireito1 && (
+            <p className="mt-3 rounded-xl bg-white/[0.05] p-3 text-xs text-white/70 ring-1 ring-white/10">
+              O desconto de {formatarReais(PRIMEIRO_PEDIDO.desconto_centavos)} é só para o 1º pedido da loja, e já temos um pedido com este WhatsApp ou
+              endereço. Obrigado por voltar! A promoção do açaí continua valendo. 💜
+            </p>
+          )}
+          {entrega && !semDireito1 && desconto1 === 0 && caixas < PRIMEIRO_PEDIDO.minimo_caixas && direito1 !== false && (
+            <p className="mt-3 rounded-xl bg-amarelo/10 p-3 text-xs font-semibold text-amarelo ring-1 ring-amarelo/30">
+              🎁 1º pedido com {PRIMEIRO_PEDIDO.minimo_caixas} caixas ou mais ganha {formatarReais(PRIMEIRO_PEDIDO.desconto_centavos)} de desconto. Faltam{" "}
+              {PRIMEIRO_PEDIDO.minimo_caixas - caixas}.
+            </p>
+          )}
 
           {erro && <p className="mt-4 rounded-xl bg-red-500/15 p-3 text-sm font-semibold text-red-200 ring-1 ring-red-500/30">{erro}</p>}
 
@@ -556,6 +599,27 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
   }
 
   const faixaDesconto = regras[0];
+  // promoção por caixa (ex.: R$ 2 a menos no açaí 10 L a partir de 10 caixas): mostra o preço de verdade de cada linha
+  const regraPromo = regras.find((r) => r.ativa && r.tipo === "valor_por_caixa" && r.tamanho_litros != null);
+  const promo = regraPromo
+    ? (() => {
+        const linhas = new Map<string, { linha: string; de: number; por: number }>();
+        for (const i of itens) {
+          if (Number(i.tamanho_litros) !== Number(regraPromo.tamanho_litros) || !(regraPromo.linha_ids ?? []).includes(i.linha_id)) continue;
+          const de = i.preco_centavos;
+          const atual = linhas.get(i.linha);
+          if (!atual || de < atual.de) linhas.set(i.linha, { linha: i.linha, de, por: de - Math.round(Number(regraPromo.valor)) });
+        }
+        const lista = [...linhas.values()].sort((a, b) => a.por - b.por);
+        return lista.length ? { minimo: regraPromo.qtd_minima, litros: Number(regraPromo.tamanho_litros), linhas: lista } : null;
+      })()
+    : null;
+  const caixasPromo = regraPromo
+    ? escolhidos.reduce((s, e) => {
+        const it = itens.find((i) => i.id === e.produto_id);
+        return it && Number(it.tamanho_litros) === Number(regraPromo.tamanho_litros) && (regraPromo.linha_ids ?? []).includes(it.linha_id) ? s + e.quantidade : s;
+      }, 0)
+    : 0;
 
   return (
     <div>
@@ -569,11 +633,53 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
           <span className="rounded-xl bg-white/[0.06] px-3 py-2 text-white/80 ring-1 ring-white/10">📅 Pedidos com 1 dia de antecedência</span>
           <span className="rounded-xl bg-white/[0.06] px-3 py-2 text-white/80 ring-1 ring-white/10">💵 Pagamento no ato da entrega</span>
         </div>
-        {faixaDesconto && (
-          <p className="mt-3 rounded-xl bg-emerald-400/10 px-3 py-2 text-sm font-semibold text-emerald-200 ring-1 ring-emerald-400/25">
-            🎁 {faixaDesconto.nome}
-          </p>
+        {promo ? (
+          <div className="mt-3 rounded-2xl bg-gradient-to-br from-amarelo/25 to-emerald-400/15 p-4 ring-1 ring-amarelo/50">
+            <p className="text-xs font-extrabold uppercase tracking-wide text-amarelo">🔥 Promoção de atacado</p>
+            <p className="mt-1 text-base font-extrabold leading-snug">
+              A partir de {promo.minimo} caixas de açaí {promo.litros} L, cada caixa sai mais barata:
+            </p>
+            <div className="mt-2 grid gap-2">
+              {promo.linhas.map((l) => (
+                <div key={l.linha} className="flex items-baseline justify-between rounded-xl bg-black/20 px-3 py-2">
+                  <span className="text-sm font-semibold text-white/85">{l.linha}</span>
+                  <span>
+                    <s className="mr-2 text-xs text-white/45">{formatarReais(l.de)}</s>
+                    <b className="text-lg text-amarelo">{formatarReais(l.por)}</b>
+                  </span>
+                </div>
+              ))}
+            </div>
+            <p className="mt-2 text-xs text-white/70">
+              {caixasPromo >= promo.minimo
+                ? "✓ Seu pedido já está com o preço da promoção."
+                : caixasPromo > 0
+                  ? `Você tem ${caixasPromo}. Faltam ${promo.minimo - caixasPromo} para pegar a promoção.`
+                  : "Pode misturar os sabores: vale a soma das caixas."}
+            </p>
+          </div>
+        ) : (
+          faixaDesconto && (
+            <p className="mt-3 rounded-xl bg-emerald-400/10 px-3 py-2 text-sm font-semibold text-emerald-200 ring-1 ring-emerald-400/25">
+              🎁 {faixaDesconto.nome}
+            </p>
+          )
         )}
+
+        <div className="mt-3 rounded-2xl bg-gradient-to-br from-laranja/30 to-amarelo/15 p-4 ring-1 ring-laranja/50">
+          <p className="text-xs font-extrabold uppercase tracking-wide text-amarelo">🎁 Só no 1º pedido</p>
+          <p className="mt-1 text-base font-extrabold leading-snug">
+            {formatarReais(PRIMEIRO_PEDIDO.desconto_centavos)} de desconto no 1º pedido com {PRIMEIRO_PEDIDO.minimo_caixas} caixas ou mais
+          </p>
+          <p className="mt-1 text-xs text-white/70">
+            Soma com a promoção do açaí. Vale para entrega, uma vez por loja.{" "}
+            {caixas >= PRIMEIRO_PEDIDO.minimo_caixas
+              ? "✓ Seu pedido já tem as caixas: o desconto aparece no fim, depois do WhatsApp e do endereço."
+              : caixas > 0
+                ? `Você tem ${caixas}. Faltam ${PRIMEIRO_PEDIDO.minimo_caixas - caixas}.`
+                : ""}
+          </p>
+        </div>
 
         {editando && (
           <div className="mt-4 rounded-2xl bg-amarelo/15 p-3 text-sm ring-1 ring-amarelo/40">

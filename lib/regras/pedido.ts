@@ -40,6 +40,8 @@ export type EntradaPedido = {
   /** taxa digitada pelo atendente; ausente = usa a sugerida */
   taxa_entrega_centavos?: number | null;
   hora_agendada?: string | null;
+  /** desconto no total do pedido (ex.: R$ 15 do 1º pedido), somado ao desconto por caixa */
+  desconto_pedido_centavos?: number;
 };
 
 export type ItemCalculado = {
@@ -55,6 +57,8 @@ export type PedidoCalculado = {
   total_caixas: number;
   subtotal_centavos: number;
   desconto_centavos: number;
+  /** parte do desconto que é no total do pedido (já incluída em desconto_centavos) */
+  desconto_pedido_centavos: number;
   taxa_entrega_sugerida_centavos: number;
   taxa_entrega_centavos: number;
   acrescimo_cartao_centavos: number;
@@ -138,7 +142,9 @@ export function calcularPedido(
   // só caixas de açaí e sorvete; outros produtos não contam para o pedido mínimo
   const total_caixas = itens.reduce((s, i) => s + (produtos.get(i.produto_id)!.categoria === "outros" ? 0 : i.quantidade), 0);
   const subtotal_centavos = itens.reduce((s, i) => s + i.preco_unitario_centavos * i.quantidade, 0);
-  const desconto_centavos = itens.reduce((s, i) => s + i.desconto_centavos, 0);
+  const desconto_por_caixa = itens.reduce((s, i) => s + i.desconto_centavos, 0);
+  const desconto_pedido_centavos = Math.max(0, Math.min(Math.round(entrada.desconto_pedido_centavos ?? 0), subtotal_centavos - desconto_por_caixa));
+  const desconto_centavos = desconto_por_caixa + desconto_pedido_centavos;
 
   const entrega = entrada.tipo === "entrega";
   const taxa_entrega_sugerida_centavos = entrega ? taxaEntregaSugerida(entrada.distancia_km, cfg) : 0;
@@ -156,6 +162,7 @@ export function calcularPedido(
     total_caixas,
     subtotal_centavos,
     desconto_centavos,
+    desconto_pedido_centavos,
     taxa_entrega_sugerida_centavos,
     taxa_entrega_centavos,
     acrescimo_cartao_centavos,
