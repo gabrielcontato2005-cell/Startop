@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { foraDoRaio, pedidoMinimo, taxaEntregaSugerida } from "@/lib/regras/entrega";
+import { foraDoRaio, pedidoMinimo, taxaAbaixoDoMinimo, taxaEntregaDoPedido, taxaEntregaSugerida } from "@/lib/regras/entrega";
 import { config } from "./fixtures";
 
 describe("pedido mínimo por distância (1 caixa a cada 5 km)", () => {
@@ -56,5 +56,34 @@ describe("taxa de entrega sugerida", () => {
   it("sem distância ou sem valor configurado é zero", () => {
     expect(taxaEntregaSugerida(null, config)).toBe(0);
     expect(taxaEntregaSugerida(20, { ...config, taxa_entrega_por_km_centavos: 0 })).toBe(0);
+  });
+});
+
+describe("taxa acima de 100 km com pedido abaixo do mínimo", () => {
+  const cfg = {
+    ...config,
+    km_por_caixa: 2.5,
+    pedido_minimo_piso: 1,
+    taxa_entrega_modo: "por_faixa" as const,
+    taxa_entrega_faixas: [
+      { ate_km: 20, valor_centavos: 2500 },
+      { ate_km: 73, valor_centavos: 4000 },
+      { ate_km: 90, valor_centavos: 10000 },
+      { ate_km: 9999, valor_centavos: 15000 },
+    ],
+  };
+  it("Paraty (176 km): abaixo do mínimo paga R$ 2/km, no mínimo paga a tabela", () => {
+    expect(pedidoMinimo(176, cfg)).toBe(71);
+    expect(taxaAbaixoDoMinimo(176, cfg)).toBe(35200);
+    expect(taxaEntregaDoPedido(176, 10, cfg)).toBe(35200);
+    expect(taxaEntregaDoPedido(176, 71, cfg)).toBe(15000);
+  });
+  it("até 100 km nada muda", () => {
+    expect(taxaAbaixoDoMinimo(100, cfg)).toBeNull();
+    expect(taxaEntregaDoPedido(95, 1, cfg)).toBe(15000);
+    expect(taxaEntregaDoPedido(50, 1, cfg)).toBe(4000);
+  });
+  it("mínimo manual vale no lugar do calculado", () => {
+    expect(taxaEntregaDoPedido(176, 10, cfg, 5)).toBe(15000);
   });
 });
