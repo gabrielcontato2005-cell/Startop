@@ -1,9 +1,11 @@
 import "server-only";
+import { consultarUm } from "@/lib/db";
 
 // API oficial do WhatsApp (Cloud API da Meta). Não tem mensalidade: a Meta só cobra modelos (templates)
 // mandados fora da janela de 24 h. Variáveis na Vercel:
 //   WHATSAPP_TOKEN            token permanente de um usuário do sistema do portfólio (whatsapp_business_messaging)
-//   WHATSAPP_PHONE_NUMBER_ID  id do número no Gerenciador do WhatsApp (não é o telefone)
+//   WHATSAPP_PHONE_NUMBER_ID  id do número no Gerenciador do WhatsApp (não é o telefone). Se whatsapp_config.phone_number_id
+//                             estiver preenchido (⚙️ Robô), ele vale no lugar deste: troca o número sem redeploy.
 //   WHATSAPP_APP_SECRET       chave secreta do app da Meta, para conferir que o webhook veio mesmo da Meta
 //   WHATSAPP_VERIFY_TOKEN     palavra qualquer, a mesma digitada no cadastro do webhook
 //   WHATSAPP_GRAPH_VERSION    opcional (padrão v27.0)
@@ -16,8 +18,14 @@ export function whatsappConfigurado() {
   return Boolean(process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID);
 }
 
+/** Id do número: o do ⚙️ Robô (banco) vale antes do da Vercel. */
+export async function idDoNumero(): Promise<string | undefined> {
+  const c = await consultarUm<{ phone_number_id: string | null }>(`select phone_number_id from whatsapp_config where id`).catch(() => null);
+  return c?.phone_number_id?.trim() || process.env.WHATSAPP_PHONE_NUMBER_ID;
+}
+
 async function chamar<T>(caminho: string, corpo: unknown): Promise<T> {
-  const r = await fetch(`${base()}/${process.env.WHATSAPP_PHONE_NUMBER_ID}/${caminho}`, {
+  const r = await fetch(`${base()}/${await idDoNumero()}/${caminho}`, {
     method: "POST",
     headers: { Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
     body: JSON.stringify(corpo),
