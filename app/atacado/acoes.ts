@@ -9,6 +9,7 @@ import { lerConfig } from "@/lib/dados";
 import { configAtacado } from "@/lib/leads-config";
 import { enviarEventosMeta } from "@/lib/meta-capi";
 import { avisarEquipe } from "@/lib/push";
+import { chamarLeadsSemMensagem, ESPERA_BOAS_VINDAS_MIN } from "@/lib/whatsapp/boas-vindas";
 import { canalDaOrigem, fbcDoFbclid, lerOrigem } from "@/lib/regras/lead";
 import {
   faltandoAtacado,
@@ -133,6 +134,12 @@ export async function enviarLeadAtacado(entrada: EntradaLeadAtacado): Promise<Re
       `lead-${d.eventoId}`,
     ),
   );
+
+  // se a pessoa não escrever no WhatsApp (no Instagram às vezes o envio não sai), o robô chama primeiro
+  after(async () => {
+    await new Promise((ok) => setTimeout(ok, ESPERA_BOAS_VINDAS_MIN * 60_000 + 15_000));
+    await chamarLeadsSemMensagem().catch((e) => console.error("boas-vindas formulario", e));
+  });
 
   const capi = capiStartop();
   if (capi.pixel && capi.token) {
