@@ -643,7 +643,7 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
             </h1>
           </div>
           <div className="relative mt-3 grid grid-cols-2 gap-2 text-xs font-bold">
-            <span className="flex items-center gap-2 rounded-xl bg-black/30 px-3 py-2 ring-1 ring-white/10"><span className="text-lg">🚚</span> Entrega no dia seguinte</span>
+            <span className="flex items-center gap-2 rounded-xl bg-black/30 px-3 py-2 ring-1 ring-white/10"><span className="text-lg">🚚</span> Peça com 1 dia de antecedência</span>
             <span className="flex items-center gap-2 rounded-xl bg-black/30 px-3 py-2 ring-1 ring-white/10"><span className="text-lg">💵</span> Pague na entrega</span>
           </div>
         </div>
