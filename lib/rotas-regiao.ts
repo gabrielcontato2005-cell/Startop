@@ -1,5 +1,6 @@
 import "server-only";
 import { consultar } from "./db";
+import { motivoSemEntrega } from "./regras/funcionamento";
 import { hojeSP, somarDias } from "./regras/horario";
 import { regiaoDoEndereco, type RegiaoId } from "./regras/regioes";
 
@@ -20,6 +21,7 @@ export async function proximasRotas(regiao: RegiaoId, dias = 14): Promise<Proxim
   );
   const porDia = new Map<string, ProximaRota>();
   for (const p of pedidos) {
+    if (motivoSemEntrega(p.data)) continue;
     if (regiaoDoEndereco(p, p.lat != null && p.lng != null ? { lat: p.lat, lng: p.lng } : null) !== regiao) continue;
     const dia = porDia.get(p.data) ?? { data: p.data, paradas: 0, caixas: 0 };
     dia.paradas++;

@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import { Aviso, Botao, Cartao, Secao, classeCampo } from "@/components/ui";
 import type { ClienteResumo, Config, ProdutoCatalogo } from "@/lib/dados";
 import { formatarReais, lerReais } from "@/lib/regras/dinheiro";
+import { motivoSemEntrega, proximoDiaComEntrega } from "@/lib/regras/funcionamento";
 import { formatarData } from "@/lib/regras/horario";
 import { ORIGEM_VENDA, calcularPedido, precoConsumidor, precoDeCusto, type FormaPagamento, type OrigemVenda, type RegraDesconto, type TipoPedido } from "@/lib/regras/pedido";
 import { formatarWhatsapp } from "@/lib/regras/telefone";
@@ -521,6 +522,11 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
       <div className="space-y-2">
         {tipo === "entrega" && !especial && cliente.distancia_km == null && cliente.pedido_minimo_manual == null && (
           <Aviso tipo="info">Cliente sem distância cadastrada: não dá para conferir o pedido mínimo nem sugerir a taxa.</Aviso>
+        )}
+        {tipo === "entrega" && motivoSemEntrega(data) && (
+          <Aviso tipo="alerta">
+            Não tem entrega neste dia ({motivoSemEntrega(data)}). Próximo dia: {formatarData(proximoDiaComEntrega(data))}.
+          </Aviso>
         )}
         {calc.fora_do_horario && <Aviso tipo="erro">Horário fora do funcionamento ({config.horario_abertura} às {config.horario_fechamento}).</Aviso>}
         {(calc.abaixo_do_minimo || calc.fora_do_raio) && (

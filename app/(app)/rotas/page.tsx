@@ -3,6 +3,7 @@ import { Abas, Aviso, Cartao, Etiqueta, Numero, Pagina, Vazio } from "@/componen
 import { lerConfig, NOME_CLIENTE_SQL, STATUS } from "@/lib/dados";
 import { consultar } from "@/lib/db";
 import { formatarReais } from "@/lib/regras/dinheiro";
+import { motivoSemEntrega, proximoDiaComEntrega } from "@/lib/regras/funcionamento";
 import { formatarData, hojeSP, minutos, somarDias } from "@/lib/regras/horario";
 import { cidadeParaMapa, ehRegiao, nomeRegiao, pontoNaRegiao, ORDEM_REGIOES, estimarRota, regiaoDoEndereco, REGIOES, rotasParaJuntar, type RegiaoRota } from "@/lib/regras/regioes";
 import { horariosDeChegada, linkNavegar, linksGoogleMaps, ordenarParadas, trechosEstimados, type Ponto, type Trecho } from "@/lib/regras/rota-dia";
@@ -343,7 +344,8 @@ export default async function Rotas({ searchParams }: PageProps<"/rotas">) {
     return { regiao: r, lista, pontos, minutosParado: minutosParados(faltam), conta: contaDaRota(lista) };
   });
   const expediente = minutos(cfg.horario_fechamento) - minutos(saida);
-  const juncoes = origem ? rotasParaJuntar(origem, grupos, expediente) : [];
+  const fechado = motivoSemEntrega(data);
+  const juncoes = origem && !fechado ? rotasParaJuntar(origem, grupos, expediente) : [];
   const conta = contaDaRota(paradas);
   const dias = [
     { valor: somarDias(hoje, -1), rotulo: "Ontem" },
@@ -354,7 +356,7 @@ export default async function Rotas({ searchParams }: PageProps<"/rotas">) {
 
   return (
     <Pagina titulo="Rotas do dia" voltar="/mais">
-      <Abas itens={dias.map((d) => ({ ...d, href: q({ data: d.valor }) }))} ativo={data} />
+      <Abas itens={dias.map((d) => ({ ...d, rotulo: motivoSemEntrega(d.valor) ? `${d.rotulo} · fechado` : d.rotulo, href: q({ data: d.valor }) }))} ativo={data} />
       <form action="/rotas" className="mb-4 flex items-center gap-2 text-sm">
         <input type="hidden" name="tipo" value={tipo} />
         <input type="hidden" name="saida" value={saida} />
@@ -379,6 +381,16 @@ export default async function Rotas({ searchParams }: PageProps<"/rotas">) {
           ]}
           ativo={regioes.join(",")}
         />
+      )}
+
+      {fechado && (
+        <div className="mb-3">
+          <Aviso tipo={todas.some((p) => !p.feita) ? "erro" : "info"}>
+            Sem entrega em {formatarData(data)} ({fechado}).
+            {todas.some((p) => !p.feita) &&
+              ` Tem ${todas.filter((p) => !p.feita).length} parada(s) marcada(s) neste dia: combine com o cliente e remarque para ${formatarData(proximoDiaComEntrega(data)).slice(0, 5)} em diante.`}
+          </Aviso>
+        </div>
       )}
 
       {todas.length === 0 ? (
