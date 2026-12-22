@@ -67,7 +67,7 @@ export default async function ConfigRobo({ searchParams }: PageProps<"/whatsapp/
               </span>
             </label>
             <div className="grid grid-cols-2 gap-3">
-              <Campo rotulo="Máximo de follow-ups" name="followup_max" type="number" min={0} max={30} defaultValue={cfg.followup_max} />
+              <Campo rotulo="Máximo de follow-ups (365 = até responder)" name="followup_max" type="number" min={0} max={365} defaultValue={cfg.followup_max} />
               <Campo rotulo="Pausa quando a equipe responde (h)" name="pausa_equipe_horas" type="number" min={0} max={720} defaultValue={cfg.pausa_equipe_horas} />
             </div>
           </Cartao>
@@ -82,6 +82,32 @@ export default async function ConfigRobo({ searchParams }: PageProps<"/whatsapp/
               </span>
             </label>
             <AreaTexto rotulo="Quando e onde a equipe faz degustação" name="degustacao_regras" rows={3} defaultValue={cfg.degustacao_regras} />
+          </Cartao>
+        </Secao>
+        <Secao titulo="Rota emergencial">
+          <Cartao className="space-y-3">
+            <label className="flex items-center gap-3">
+              <input type="checkbox" name="emergencial_ligada" defaultChecked={cfg.emergencial_ligada} className="h-5 w-5" />
+              <span>
+                <span className="block font-medium">Vendedor oferece rota emergencial</span>
+                <span className="block text-sm text-white/50">
+                  Só em caso extremo: cliente zerado que não pode esperar o dia de rota. Entrega abaixo do mínimo com taxa mais alta; a equipe confirma antes.
+                </span>
+              </span>
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              {["Até 20 km (R$)", "20 a 50 km (R$)", "50 a 90 km (R$)", "Acima de 90 km (R$)"].map((rotulo, i) => (
+                <Campo
+                  key={rotulo}
+                  rotulo={rotulo}
+                  name={`emergencial_${i}`}
+                  type="number"
+                  min={0}
+                  max={5000}
+                  defaultValue={Math.round((cfg.emergencial_faixas[i]?.valor_centavos ?? [6000, 10000, 15000, 20000][i]) / 100)}
+                />
+              ))}
+            </div>
           </Cartao>
         </Secao>
         <Secao titulo="Instruções para o vendedor">

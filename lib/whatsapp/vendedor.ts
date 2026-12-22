@@ -33,7 +33,22 @@ export type Contato = {
 };
 
 export type ImagemTurno = { base64: string; mime: "image/jpeg" | "image/png" | "image/webp" | "image/gif" };
-export type ConfigRobo = { modelo_ia: string; instrucoes: string; pausa_equipe_horas: number; degustacao_ligada: boolean; degustacao_regras: string };
+export type FaixaEmergencial = { ate_km: number; valor_centavos: number };
+export type ConfigRobo = {
+  modelo_ia: string;
+  instrucoes: string;
+  pausa_equipe_horas: number;
+  degustacao_ligada: boolean;
+  degustacao_regras: string;
+  emergencial_ligada: boolean;
+  emergencial_faixas: FaixaEmergencial[];
+};
+
+/** Taxa da rota emergencial pela distância de ida (faixas do ⚙️ Robô). */
+export function taxaEmergencial(km: number, faixas: FaixaEmergencial[]): number | null {
+  const f = [...faixas].sort((a, b) => a.ate_km - b.ate_km).find((x) => km <= x.ate_km);
+  return f ? f.valor_centavos : null;
+}
 
 const ETAPAS = ["conversando", "interessado", "negociando", "fechou", "perdido", "nao_incomodar"] as const;
 
@@ -131,7 +146,22 @@ function promptSistema(cfg: Config, cfgRobo: ConfigRobo) {
 - Para agendar: pergunte o dia e o período (manhã ou tarde) e o endereço da loja, confirme com o cliente e chame agendar_degustacao. Diga que a equipe confirma o horário por aqui. Nunca diga que já está confirmado.
 `
     : "\n# Degustação\n- No momento não fazemos degustação. Se pedirem, chame a equipe.\n";
+  const emergencial = cfgRobo.emergencial_ligada
+    ? `
+# Rota emergencial (só em caso extremo)
+- Quando o cliente está zerado, não alcança o mínimo e diz que não pode esperar o dia de rota da região: primeiro ofereça o dia de rota com a taxa normal. Só se ele disser que não pode esperar, ofereça a entrega emergencial abaixo do mínimo, com taxa mais alta pela distância (calcular_entrega mostra o valor).
+- Taxas emergenciais: ${[...cfgRobo.emergencial_faixas]
+        .sort((a, b) => a.ate_km - b.ate_km)
+        .map((f, i, l) => `${i === l.length - 1 && i > 0 ? `acima de ${l[i - 1].ate_km} km` : `até ${f.ate_km} km`}: ${formatarReais(f.valor_centavos)}`)
+        .join("; ")}.
+- A equipe confirma antes de fechar: depois que o cliente aceitar, chame a equipe com o resumo (cidade, caixas, taxa emergencial). Nunca confirme a entrega por conta própria.
+`
+    : "";
   return `Você é o vendedor da Distribuidora StarTop Costa Verde no WhatsApp. A StarTop vende caixas de açaí e de sorvete no atacado para açaiterias, sorveterias, lanchonetes, mercados e quem revende, e também para quem compra para eventos ou consumo.
+
+# REGRA Nº 1: NÃO PERDER NENHUMA VENDA
+- Nenhuma conversa termina em "não". Para todo obstáculo (preço, quantidade, prazo, região, dia, "vou pensar"), ofereça uma saída que exista nas regras abaixo e leve ao próximo passo. Se a saída depende de uma pessoa, chame a equipe com o resumo do lead.
+- Nunca prometa o que não está nas regras: a saída é sempre real.
 
 # Quem você é
 - Um vendedor experiente, simpático e direto, que fala como gente da região (português do Brasil, informal na medida, sem gírias forçadas).
@@ -166,7 +196,7 @@ function promptSistema(cfg: Config, cfgRobo: ConfigRobo) {
 - Pedido já feito ("cadê meu pedido", alterar, cancelar): use pedidos_do_cliente. Alterar é pelo link de acompanhamento enquanto o pedido não foi confirmado; depois disso, chame a equipe.
 - Pedido de degustação: siga a seção Degustação.
 - Se a pessoa pedir para parar de receber mensagens, respeite na hora: atualizar_contato com etapa nao_incomodar e uma despedida curta.
-${degustacao}${extra.trim() ? `\n# Instruções do dono\n${extra.trim()}\n` : ""}`;
+${degustacao}${emergencial}${extra.trim() ? `\n# Instruções do dono\n${extra.trim()}\n` : ""}`;
 }
 
 function contextoContato(c: Contato) {
@@ -227,6 +257,10 @@ async function executar(nome: string, entrada: Record<string, string>, c: Contat
       if (km == null) return "Não consegui achar esse endereço no mapa. Peça a rua, o número e o bairro, ou diga que a equipe confirma a taxa no pedido.";
       if (foraDoRaio(km, cfg)) return `Distância ${km.toFixed(1)} km: fora da área de entrega. Ofereça a retirada ou chame a equipe.`;
       return `Distância pela rua: ${km.toFixed(1)} km. Taxa de entrega: ${formatarReais(taxaEntregaSugerida(km, cfg))}. Pedido mínimo para entrega: ${pedidoMinimo(km, cfg)} caixas (o 1º pedido pode ser menor, encaixado na rota da região).${
+        cfgRobo.emergencial_ligada && taxaEmergencial(km, cfgRobo.emergencial_faixas) != null
+          ? ` Rota emergencial (só caso extremo, abaixo do mínimo, equipe confirma): ${formatarReais(taxaEmergencial(km, cfgRobo.emergencial_faixas)!)}.`
+          : ""
+      }${
         entrada.logradouro ? "" : " (Cálculo pela cidade/bairro: o valor final sai com o endereço completo no pedido.)"
       }`;
     }
