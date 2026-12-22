@@ -84,7 +84,8 @@ async function kmGoogle(origem: string, destino: string, chave: string): Promise
  */
 export async function distanciaAteCliente(loja: { endereco: string; cep: string | null; lat: number | null; lng: number | null }, cliente: Endereco): Promise<number | null> {
   const destino = textoEndereco(cliente);
-  if (!cliente.logradouro && !cliente.bairro && !cliente.cep) return null;
+  // só a cidade já dá uma distância aproximada (o robô usa isso antes de saber a rua)
+  if (!cliente.logradouro && !cliente.bairro && !cliente.cep && !cliente.cidade) return null;
   const chave = `${loja.endereco}|${destino}`;
   if (cacheKm.has(chave)) return cacheKm.get(chave)!;
   let km: number | null = null;
