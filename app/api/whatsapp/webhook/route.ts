@@ -6,8 +6,8 @@ import { processarContato, receberWebhook } from "@/lib/whatsapp/processar";
 // token de verificação = WHATSAPP_VERIFY_TOKEN, campo "messages" (e "smb_message_echoes" com coexistência).
 
 export const dynamic = "force-dynamic";
-// o robô responde depois do 200 (after): transcrever áudio + IA cabem nesse tempo
-export const maxDuration = 60;
+// o robô responde depois do 200 (after): transcrever áudio, várias voltas de IA e mensagens seguidas cabem nesse tempo
+export const maxDuration = 300;
 
 /** A Meta confere o webhook uma vez, no cadastro. */
 export async function GET(req: NextRequest) {

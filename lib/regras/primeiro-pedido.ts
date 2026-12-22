@@ -16,6 +16,14 @@ export function descontoPrimeiroPedido(totalCaixas: number, temDireito: boolean,
   return temDireito && entrega && totalCaixas >= PRIMEIRO_PEDIDO.minimo_caixas ? PRIMEIRO_PEDIDO.desconto_centavos : 0;
 }
 
+/**
+ * A equipe editou um pedido que já tinha o desconto do 1º pedido: ele continua, a não ser que o pedido saia da regra
+ * (virou retirada, ficou abaixo das 30 caixas ou virou fiado).
+ */
+export function descontoPedidoNaEdicao(descontoAntes: number, totalCaixas: number, entrega: boolean, fiado: boolean): number {
+  return !fiado && descontoPrimeiroPedido(totalCaixas, descontoAntes > 0, entrega) > 0 ? descontoAntes : 0;
+}
+
 const TIPOS_DE_VIA = /^(rua|r|avenida|av|estrada|estr|est|travessa|tv|trav|rodovia|rod|alameda|al|praca|pca|pc|largo|lg|beco|servidao|via|caminho)\b\s*/;
 
 /** Rua sem acento, caixa, pontuação, "Rua/Av./Estrada" e espaços: "Av. Brasil" e "avenida brasil" viram "brasil". */

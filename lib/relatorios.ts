@@ -1,6 +1,6 @@
 import "server-only";
 import { consultar, consultarUm } from "./db";
-import { hojeSP, somarDias } from "./regras/horario";
+import { dataValida, hojeSP, somarDias } from "./regras/horario";
 
 export type Periodo = { de: string; ate: string; nome: string; chave: string };
 
@@ -8,7 +8,6 @@ export function lerPeriodo(sp: Record<string, string | string[] | undefined>): P
   const hoje = hojeSP();
   const chave = typeof sp.p === "string" ? sp.p : "mes";
   const inicioMes = `${hoje.slice(0, 8)}01`;
-  const valida = (d: unknown) => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d);
   switch (chave) {
     case "hoje":
       return { de: hoje, ate: hoje, nome: "Hoje", chave };
@@ -21,7 +20,7 @@ export function lerPeriodo(sp: Record<string, string | string[] | undefined>): P
       return { de: `${fim.slice(0, 8)}01`, ate: fim, nome: "Mês passado", chave };
     }
     case "custom":
-      if (valida(sp.de) && valida(sp.ate)) return { de: sp.de as string, ate: sp.ate as string, nome: "Período", chave };
+      if (dataValida(sp.de) && dataValida(sp.ate)) return { de: sp.de, ate: sp.ate, nome: "Período", chave };
       return { de: inicioMes, ate: hoje, nome: "Este mês", chave: "mes" };
     default:
       return { de: inicioMes, ate: hoje, nome: "Este mês", chave: "mes" };

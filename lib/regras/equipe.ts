@@ -14,6 +14,15 @@ export function equipeTrabalhando(abertura: string, fechamento: string, agora: D
   return m >= minutos(abertura) && m < minutos(fechamento);
 }
 
+/**
+ * Quantos minutos o robô fica quieto depois de chamar a equipe: no máximo `horas`, e nunca depois do fechamento.
+ * Fora do expediente é 0: não tem ninguém para assumir, então o robô continua atendendo.
+ */
+export function pausaAoChamarEquipe(abertura: string, fechamento: string, horas: number, agora: Date = new Date()): number {
+  if (!equipeTrabalhando(abertura, fechamento, agora)) return 0;
+  return Math.min(Math.max(horas, 1) * 60, minutos(fechamento) - minutos(horaSP(agora)));
+}
+
 /** Quando a equipe volta, em texto: "hoje às 08:00", "amanhã às 08:00", "terça (23/12) às 08:00". */
 export function voltaDaEquipe(abertura: string, agora: Date = new Date()): string {
   const hoje = hojeSP(agora);

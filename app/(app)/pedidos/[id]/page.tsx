@@ -196,7 +196,7 @@ export default async function DetalhePedido({ params }: PageProps<"/pedidos/[id]
             </div>
           ))}
           <div className="mt-2 space-y-1 border-t border-white/5 pt-2">
-            {p.desconto_centavos > 0 && <div className="flex justify-between text-emerald-400"><span>Desconto de volume</span><span>−{formatarReais(p.desconto_centavos)}</span></div>}
+            {p.desconto_centavos > 0 && <div className="flex justify-between text-emerald-400"><span>Desconto</span><span>−{formatarReais(p.desconto_centavos)}</span></div>}
             {p.tipo === "entrega" && (
               <div className="flex justify-between">
                 <span>Entrega{p.taxa_entrega_centavos !== p.taxa_entrega_sugerida_centavos && <span className="text-white/40"> (sugerida {formatarReais(p.taxa_entrega_sugerida_centavos)})</span>}</span>

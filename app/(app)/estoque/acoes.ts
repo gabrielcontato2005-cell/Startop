@@ -5,6 +5,7 @@ import type { EstadoAcao } from "@/components/formulario";
 import { consultar, consultarUm, mensagemDoBanco } from "@/lib/db";
 import { ehUuid } from "@/lib/dados";
 import { lerReais } from "@/lib/regras/dinheiro";
+import { dataValida } from "@/lib/regras/horario";
 import { exigirDono } from "@/lib/sessao";
 
 export type ItemGrade = { produto_id: string; quantidade: number; custo?: string };
@@ -31,7 +32,7 @@ export async function registrarLote(dados: { data: string; nota: string; obs: st
     if (i.custo?.trim() && (custo == null || custo < 0)) return { erro: "Algum custo está inválido." };
     comCusto.push({ produto_id: i.produto_id, quantidade: i.quantidade, ...(custo != null ? { custo_unitario_centavos: custo } : {}) });
   }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dados.data)) return { erro: "Data inválida." };
+  if (!dataValida(dados.data)) return { erro: "Data inválida." };
   try {
     await consultar(`select registrar_lote($1, $2, $3, $4, $5)`, [dados.data, dados.nota, dados.obs, JSON.stringify(comCusto), u.id]);
   } catch (e) {

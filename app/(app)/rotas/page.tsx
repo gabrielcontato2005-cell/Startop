@@ -4,7 +4,7 @@ import { lerConfig, NOME_CLIENTE_SQL, STATUS } from "@/lib/dados";
 import { consultar } from "@/lib/db";
 import { formatarReais } from "@/lib/regras/dinheiro";
 import { motivoSemEntrega, proximoDiaComEntrega } from "@/lib/regras/funcionamento";
-import { formatarData, hojeSP, minutos, somarDias } from "@/lib/regras/horario";
+import { dataValida, formatarData, hojeSP, minutos, somarDias } from "@/lib/regras/horario";
 import { cidadeParaMapa, ehRegiao, nomeRegiao, pontoNaRegiao, ORDEM_REGIOES, estimarRota, regiaoDoEndereco, REGIOES, rotasParaJuntar, type RegiaoRota } from "@/lib/regras/regioes";
 import { horariosDeChegada, linkNavegar, linksGoogleMaps, ordenarParadas, trechosEstimados, type Ponto, type Trecho } from "@/lib/regras/rota-dia";
 import { formatarWhatsapp, linkWhatsapp } from "@/lib/regras/telefone";
@@ -260,7 +260,7 @@ export default async function Rotas({ searchParams }: PageProps<"/rotas">) {
   const dono = u.perfil === "dono";
   const sp = await searchParams;
   const hoje = hojeSP();
-  const data = typeof sp.data === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.data) ? sp.data : hoje;
+  const data = dataValida(sp.data) ? sp.data : hoje;
   const tipo = sp.tipo === "entregas" || sp.tipo === "degustacoes" ? sp.tipo : "juntos";
   const saida = typeof sp.saida === "string" && /^\d{2}:\d{2}$/.test(sp.saida) ? sp.saida : "08:00";
   const voltar = sp.voltar !== "nao";

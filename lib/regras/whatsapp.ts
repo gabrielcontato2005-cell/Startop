@@ -133,7 +133,7 @@ export function assinaturaValida(corpoBruto: string, cabecalho: string | null, s
   return recebido.length === esperado.length && timingSafeEqual(recebido, esperado);
 }
 
-/** Pedido claro para parar de receber mensagens. Frases longas ficam para a IA entender. */
+/** Pedido claro para parar de receber mensagens. Frases longas e "cancelar" (pode ser o pedido) ficam para a IA entender. */
 export function pediuParaParar(t: string): boolean {
   const s = t
     .toLowerCase()
@@ -142,7 +142,7 @@ export function pediuParaParar(t: string): boolean {
     .replace(/[^a-z ]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  return /^(parar|pare|para|sair|stop|cancelar|descadastrar|remover|nao quero mais|nao quero receber|para de mandar|pare de mandar|nao me mande mais|me tira da lista)( mensagem| mensagens| por favor| pf)?$/.test(s);
+  return /^(parar|pare|para|sair|stop|descadastrar|remover|nao quero mais|nao quero receber|para de mandar|pare de mandar|nao me mande mais|me tira da lista)( mensagem| mensagens| por favor| pf)?$/.test(s);
 }
 
 /**
@@ -218,12 +218,16 @@ export function primeiroNome(nome: string | null | undefined): string {
   return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase();
 }
 
-export type MensagemHistorico = { direcao: "entrada" | "saida"; autor: string; texto: string | null; tipo: string; criado_em: string };
+export type MensagemHistorico = { direcao: "entrada" | "saida"; autor: string; texto: string | null; tipo: string; criado_em: string; /** mensagem do cliente ainda sem resposta */ pendente?: boolean };
 
-/** Histórico do banco no formato do Claude: cliente = user; robô, equipe e follow-up = assistant. */
+/**
+ * Histórico do banco no formato do Claude: cliente = user; robô, equipe e follow-up = assistant.
+ * O que o cliente escreveu e ainda não foi respondido vai para o fim, mesmo que tenha chegado enquanto o robô
+ * mandava a resposta anterior: senão a última mensagem seria a do robô e ele acharia que o cliente sumiu.
+ */
 export function montarHistorico(h: MensagemHistorico[]): Anthropic.Beta.BetaMessageParam[] {
   const msgs: Anthropic.Beta.BetaMessageParam[] = [];
-  for (const m of h) {
+  for (const m of [...h.filter((x) => !x.pendente), ...h.filter((x) => x.pendente)]) {
     const t = (m.texto ?? "").trim() || `[${m.tipo}]`;
     if (m.direcao === "entrada") msgs.push({ role: "user", content: t });
     else msgs.push({ role: "assistant", content: m.autor === "equipe" ? `(mensagem escrita por uma pessoa da equipe) ${t}` : t });

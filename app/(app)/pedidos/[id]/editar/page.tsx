@@ -11,9 +11,10 @@ export default async function EditarPedido({ params }: PageProps<"/pedidos/[id]/
   const u = await exigirEquipe();
   const { id } = await params;
   if (!ehUuid(id)) notFound();
-  const p = await consultarUm<Omit<PedidoInicial, "itens" | "liberado"> & { status: string; liberado_abaixo_minimo_por: string | null }>(
+  const p = await consultarUm<Omit<PedidoInicial, "itens" | "liberado"> & { liberado_abaixo_minimo_por: string | null }>(
     `select id, numero, cliente_id, tipo, data_agendada, to_char(hora_agendada, 'HH24:MI') as hora_agendada, forma_pagamento,
-            taxa_entrega_centavos, observacoes, status, liberado_abaixo_minimo_por, comprador_nome, comprador_telefone, origem_venda, fiado
+            taxa_entrega_centavos, observacoes, status, liberado_abaixo_minimo_por, comprador_nome, comprador_telefone, origem_venda, fiado,
+            desconto_centavos - coalesce((select sum(i.desconto_centavos) from itens_pedido i where i.pedido_id = pedidos.id), 0) as desconto_pedido_centavos
        from pedidos where id = $1`,
     [id],
   );

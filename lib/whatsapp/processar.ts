@@ -194,9 +194,9 @@ async function prepararPendentes(pendentes: Pendente[]): Promise<ImagemTurno[]> 
   return imagens;
 }
 
-export async function lerHistorico(contatoId: string, limite = 40): Promise<MensagemHistorico[]> {
-  const h = await consultar<MensagemHistorico>(
-    `select * from (select direcao, autor, texto, tipo, criado_em from whatsapp_mensagens where contato_id = $1 and (erro is null or wa_id is not null)
+export async function lerHistorico(contatoId: string, limite = 40): Promise<(MensagemHistorico & { id: string })[]> {
+  const h = await consultar<MensagemHistorico & { id: string }>(
+    `select * from (select id, direcao, autor, texto, tipo, criado_em, (direcao = 'entrada' and not respondida) as pendente from whatsapp_mensagens where contato_id = $1 and (erro is null or wa_id is not null)
        order by criado_em desc limit $2) x order by criado_em`,
     [contatoId, limite],
   );
@@ -204,6 +204,44 @@ export async function lerHistorico(contatoId: string, limite = 40): Promise<Mens
 }
 
 const LEAD_STATUS: Record<string, string> = { negociando: "em_contato", interessado: "em_contato", fechou: "fechado", perdido: "perdido" };
+
+/** Tempo máximo de uma resposta: depois disso a trava da conversa vence. Igual ao maxDuration do webhook (300 s). */
+const TRAVA = "interval '5 minutes'";
+const ESPERA_MS = 5000;
+const ESPERAS = 36;
+
+type ContatoTravado = Contato & { wa_id: string | null };
+
+/** Pega a conversa para este processo responder. Null se o robô está desligado, pausado ou já respondendo nela. */
+function travarConversa(contatoId: string) {
+  return consultarUm<ContatoTravado>(
+    `update whatsapp_contatos set processando_desde = now()
+      where id = $1 and (processando_desde is null or processando_desde < now() - ${TRAVA})
+        and robo_ativo and (robo_pausado_ate is null or robo_pausado_ate < now())
+      returning id, whatsapp, wa_id, nome, nome_perfil, loja, cidade, etapa, origem, observacoes, followups_enviados, lead_atacado_id`,
+    [contatoId],
+  );
+}
+
+/**
+ * Se outro processo já está respondendo esta conversa, espera ele terminar: normalmente ele responde esta mensagem
+ * também; se não responder, este assume. "respondida" = não sobrou nada para fazer.
+ */
+async function esperarVez(contatoId: string): Promise<ContatoTravado | "respondida" | null> {
+  for (let i = 0; ; i++) {
+    const c = await travarConversa(contatoId);
+    if (c) return c;
+    const s = await consultarUm<{ ocupada: boolean; pendente: boolean }>(
+      `select (w.robo_ativo and (w.robo_pausado_ate is null or w.robo_pausado_ate < now())) as ocupada,
+              exists (select 1 from whatsapp_mensagens m where m.contato_id = w.id and m.direcao = 'entrada' and not m.respondida) as pendente
+         from whatsapp_contatos w where w.id = $1`,
+      [contatoId],
+    );
+    if (!s?.pendente) return "respondida";
+    if (!s.ocupada || i >= ESPERAS) return null;
+    await dormir(ESPERA_MS);
+  }
+}
 
 /**
  * Responde as mensagens novas de um contato. Espera uns segundos porque o cliente costuma mandar várias
@@ -222,15 +260,8 @@ export async function processarContato(contatoId: string) {
   const cfg = await lerConfigWhatsapp();
   const podeResponder = cfg.robo_ligado && whatsappConfigurado() && iaConfigurada();
 
-  const c = podeResponder
-    ? await consultarUm<Contato & { wa_id: string | null }>(
-        `update whatsapp_contatos set processando_desde = now()
-          where id = $1 and (processando_desde is null or processando_desde < now() - interval '2 minutes')
-            and robo_ativo and (robo_pausado_ate is null or robo_pausado_ate < now()) and etapa <> 'nao_incomodar'
-          returning id, whatsapp, wa_id, nome, nome_perfil, loja, cidade, etapa, origem, observacoes, followups_enviados, lead_atacado_id`,
-        [contatoId],
-      )
-    : null;
+  const c = podeResponder ? await esperarVez(contatoId) : null;
+  if (c === "respondida") return;
 
   if (!c) {
     // robô desligado ou pausado nessa conversa: só avisa a equipe
@@ -253,10 +284,15 @@ export async function processarContato(contatoId: string) {
       if (!pendentes.length) break;
       await marcarLidaDigitando(pendentes.at(-1)!.wa_id);
       const imagens = await prepararPendentes(pendentes);
-      const historico = await lerHistorico(c.id);
+      // o que chegou depois de ler os pendentes fica para a próxima rodada, senão seria respondido duas vezes
+      const ids = new Set(pendentes.map((p) => p.id));
+      const historico = (await lerHistorico(c.id)).filter((m) => !m.pendente || ids.has(m.id));
       const { texto, efeitos } = await responder(c, historico, cfg, { imagens });
       // marca antes de mandar: se a Meta falhar, o erro fica na mensagem e não repete a resposta em loop
-      await consultar(`update whatsapp_mensagens set respondida = true where id = any($1::uuid[])`, [pendentes.map((p) => p.id)]);
+      await consultar(`update whatsapp_mensagens set respondida = true where id = any($1::uuid[])`, [[...ids]]);
+      if (!texto && !efeitos.imagens.length && !efeitos.chamouEquipe) {
+        await avisarEquipe(`⚠️ Robô ficou sem resposta`, `${c.nome || c.nome_perfil || formatarWhatsapp(c.whatsapp)}: responda pelo sistema.`, `/whatsapp/${c.id}`);
+      }
       if (texto) await enviarESalvar(c.id, c.wa_id || c.whatsapp, texto, "robo");
       for (const img of efeitos.imagens) await enviarImagemESalvar(c.id, c.wa_id || c.whatsapp, img.link, img.legenda);
       await consultar(`update whatsapp_contatos set nao_lidas = 0 where id = $1`, [c.id]);
@@ -273,7 +309,7 @@ export async function processarContato(contatoId: string) {
           await avisarEquipe(`🎉 Venda pelo WhatsApp: ${c.nome || c.nome_perfil || formatarWhatsapp(c.whatsapp)}`, "O vendedor mandou o link e o cliente vai pedir.", `/whatsapp/${c.id}`);
         }
       }
-      if (efeitos.chamouEquipe) break;
+      if (efeitos.pausou) break;
     }
   } catch (e) {
     console.error("whatsapp vendedor", e);

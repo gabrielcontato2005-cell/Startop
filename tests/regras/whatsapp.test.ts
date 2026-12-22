@@ -70,6 +70,13 @@ describe("vendedor do WhatsApp", () => {
     expect(pediuParaParar("pare de mandar mensagem")).toBe(true);
     expect(pediuParaParar("para quando é a entrega?")).toBe(false);
     expect(pediuParaParar("quero 10 caixas")).toBe(false);
+    // pode ser o pedido: a IA pergunta
+    expect(pediuParaParar("cancelar")).toBe(false);
+  });
+
+  it("mensagem ainda não respondida fica no fim, mesmo tendo chegado antes da última resposta", () => {
+    const m = (direcao: "entrada" | "saida", texto: string, pendente = false) => ({ direcao, autor: direcao === "entrada" ? "cliente" : "robo", texto, tipo: "text", criado_em: "", pendente });
+    expect(montarHistorico([m("entrada", "oi"), m("entrada", "tem ninho?", true), m("saida", "olá!")]).map((x) => x.content)).toEqual(["oi", "olá!", "tem ninho?"]);
   });
 
   it("divide a resposta em balões", () => {

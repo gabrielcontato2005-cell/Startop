@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { formatarReais, lerReais } from "@/lib/regras/dinheiro";
-import { hojeSP } from "@/lib/regras/horario";
+import { dataValida, hojeSP } from "@/lib/regras/horario";
 import { lerCsv, lerTexto, lerVcf, separarDuplicados } from "@/lib/regras/importacao";
 import { textoResumoPedido } from "@/lib/regras/resumo";
 import { formatarWhatsapp, linkWhatsapp, normalizarWhatsapp } from "@/lib/regras/telefone";
@@ -113,4 +113,9 @@ describe("resumo do pedido para o WhatsApp", () => {
     expect(texto).toContain("*Total: R$ 975,00* (Pix)");
     expect(texto).toContain("Entrega: 03/10/2026 às 14:30");
   });
+});
+
+it("data só vale se existe no calendário", () => {
+  expect(dataValida("2026-12-23")).toBe(true);
+  expect(["2026-13-45", "2026-02-31", "23/12/2026", undefined].some(dataValida)).toBe(false);
 });
