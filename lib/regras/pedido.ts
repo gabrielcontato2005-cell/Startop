@@ -1,5 +1,5 @@
 import { percentualDe } from "./dinheiro";
-import { foraDoRaio, pedidoMinimo, taxaEntregaSugerida, type ConfigEntrega } from "./entrega";
+import { foraDoRaio, pedidoMinimo, taxaEntregaDoPedido, type ConfigEntrega } from "./entrega";
 import { dentroDoHorario } from "./horario";
 
 export type ProdutoPreco = {
@@ -147,15 +147,14 @@ export function calcularPedido(
   const desconto_centavos = desconto_por_caixa + desconto_pedido_centavos;
 
   const entrega = entrada.tipo === "entrega";
-  const taxa_entrega_sugerida_centavos = entrega ? taxaEntregaSugerida(entrada.distancia_km, cfg) : 0;
+  const pedido_minimo = entrega ? (entrada.pedido_minimo_manual ?? pedidoMinimo(entrada.distancia_km, cfg)) : null;
+  const taxa_entrega_sugerida_centavos = entrega ? taxaEntregaDoPedido(entrada.distancia_km, total_caixas, cfg, pedido_minimo) : 0;
   const taxa_entrega_centavos = entrega
     ? Math.max(0, Math.round(entrada.taxa_entrega_centavos ?? taxa_entrega_sugerida_centavos))
     : 0;
 
   const base = subtotal_centavos - desconto_centavos + taxa_entrega_centavos;
   const acrescimo_cartao_centavos = entrada.forma_pagamento === "cartao_credito" ? percentualDe(base, cfg.cartao_acrescimo_pct) : 0;
-
-  const pedido_minimo = entrega ? (entrada.pedido_minimo_manual ?? pedidoMinimo(entrada.distancia_km, cfg)) : null;
 
   return {
     itens,

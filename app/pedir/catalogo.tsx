@@ -57,6 +57,9 @@ export type Edicao = {
   distancia_km?: number | null;
   /** taxa que o servidor vai cobrar na alteração (pela distância do cadastro); null = a definir */
   taxa_centavos?: number | null;
+  /** taxa se ficar abaixo do mínimo (acima de 100 km) */
+  taxa_abaixo_centavos?: number | null;
+  minimo?: number | null;
 };
 
 type Fbq = (acao: string, evento: string, dados?: Record<string, unknown>) => void;
@@ -256,7 +259,14 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
   const desconto1 = Math.min(descontoPrimeiroPedido(caixas, direito1 === true, tipo === "entrega"), subtotal - desconto);
   const acrescimo = pagamento === "cartao_credito" ? percentualDe(subtotal - desconto - desconto1, cartaoPct) : 0;
   // na alteração o endereço é o do cadastro: a taxa vem do servidor, não do cálculo pelo mapa
-  const taxaEntrega = tipo !== "entrega" ? 0 : editando ? (editando.taxa_centavos ?? 0) : frete && frete !== "calculando" ? frete.taxa_centavos : 0;
+  const taxaBase = editando
+    ? { taxa: editando.taxa_centavos ?? 0, abaixo: editando.taxa_abaixo_centavos ?? null, minimo: editando.minimo ?? null }
+    : frete && frete !== "calculando"
+      ? { taxa: frete.taxa_centavos, abaixo: frete.taxa_abaixo_centavos, minimo: frete.minimo }
+      : null;
+  // acima de 100 km, pedido abaixo do mínimo paga por km (mesma regra do servidor)
+  const taxaAbaixo = taxaBase?.abaixo != null && taxaBase.minimo != null && caixas < taxaBase.minimo ? taxaBase.abaixo : null;
+  const taxaEntrega = tipo !== "entrega" || !taxaBase ? 0 : (taxaAbaixo ?? taxaBase.taxa);
   const total = subtotal - desconto - desconto1 + acrescimo + taxaEntrega;
   const semDireito1 = tipo === "entrega" && direito1 === false && caixas >= PRIMEIRO_PEDIDO.minimo_caixas;
   const unidades = escolhidos.reduce((s, i) => s + i.quantidade, 0);
@@ -487,10 +497,16 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
                     </div>
                     <div className="rounded-xl bg-black/20 px-2 py-2">
                       <span className="block text-xs text-white/55">🚚 Entrega</span>
-                      <b className="text-xl text-amarelo">{frete.taxa_centavos > 0 ? formatarReais(frete.taxa_centavos) : "grátis"}</b>
+                      <b className="text-xl text-amarelo">{taxaEntrega > 0 ? formatarReais(taxaEntrega) : "grátis"}</b>
                     </div>
                   </div>
                   <span className="mt-2 block text-center text-xs text-white/55">A taxa é pela distância da nossa loja até você.</span>
+                  {frete.taxa_abaixo_centavos != null && frete.minimo != null && (
+                    <span className={`mt-1 block ${taxaAbaixo != null ? "text-amber-200" : "text-white/70"}`}>
+                      🛣️ Para essa distância: com {frete.minimo} caixas ou mais, a entrega fica <b>{formatarReais(frete.taxa_centavos)}</b>. Com menos caixas, a entrega é{" "}
+                      <b>{formatarReais(frete.taxa_abaixo_centavos)}</b> (R$ 2 por km), porque a viagem é longa.
+                    </span>
+                  )}
                   {frete.minimo != null && (
                     <span className={`mt-1 block ${caixas < frete.minimo ? "text-amber-200" : "text-white/70"}`}>
                       📦 Pedido mínimo para essa distância: <b>{frete.minimo} {frete.minimo === 1 ? "caixa" : "caixas"}</b>

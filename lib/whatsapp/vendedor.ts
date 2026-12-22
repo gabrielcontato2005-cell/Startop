@@ -5,7 +5,7 @@ import { consultar, consultarUm } from "@/lib/db";
 import { lerCatalogo, lerConfig, lerLinhas, lerRegras, type Config } from "@/lib/dados";
 import { avisarEquipe } from "@/lib/push";
 import { formatarReais } from "@/lib/regras/dinheiro";
-import { foraDoRaio, pedidoMinimo, taxaEntregaSugerida } from "@/lib/regras/entrega";
+import { foraDoRaio, pedidoMinimo, TAXA_LONGE, taxaAbaixoDoMinimo, taxaEntregaSugerida } from "@/lib/regras/entrega";
 import { diasSemEntrega, equipeTrabalhando, pausaAoChamarEquipe, voltaDaEquipe } from "@/lib/regras/equipe";
 import { motivoSemEntrega, proximoDiaComEntrega } from "@/lib/regras/funcionamento";
 import { dataValida, formatarData, hojeSP, somarDias } from "@/lib/regras/horario";
@@ -300,6 +300,7 @@ async function executar(nome: string, entrada: Record<string, string>, c: Contat
         ...(descontos.length ? descontos : ["nenhum ativo"]),
         "",
         `TAXA DE ENTREGA: ${faixas.join("; ")}. Pedido mínimo para entrega: 1 caixa a cada ${cfg.km_por_caixa} km (mínimo ${cfg.pedido_minimo_piso}).`,
+        `ACIMA DE ${TAXA_LONGE.a_partir_km} KM: pedido abaixo do mínimo paga ${formatarReais(TAXA_LONGE.por_km_centavos)} por km de taxa (ex.: 176 km = ${formatarReais(176 * TAXA_LONGE.por_km_centavos)}). No mínimo ou acima, vale a tabela. Retirada em Itaguaí não paga taxa.`,
         `CARTÃO DE CRÉDITO: acréscimo de ${cfg.cartao_acrescimo_pct}%. Pix e dinheiro sem acréscimo.`,
         `Pedido pelo link: ${LINK_PEDIDO}`,
       ].join("\n");
@@ -312,7 +313,10 @@ async function executar(nome: string, entrada: Record<string, string>, c: Contat
       ).catch(() => null);
       if (km == null) return "Não consegui achar esse endereço no mapa. Peça a rua, o número e o bairro, ou diga que a equipe confirma a taxa no pedido.";
       if (foraDoRaio(km, cfg)) return `Distância ${km.toFixed(1)} km: fora da área de entrega. Ofereça a retirada ou chame a equipe.`;
-      return `Distância pela rua: ${km.toFixed(1)} km. Taxa de entrega: ${formatarReais(taxaEntregaSugerida(km, cfg))}. Pedido mínimo para entrega: ${pedidoMinimo(km, cfg)} caixas (o 1º pedido pode ser menor, encaixado na rota da região).${
+      const longe = taxaAbaixoDoMinimo(km, cfg);
+      return `Distância pela rua: ${km.toFixed(1)} km. Taxa de entrega: ${formatarReais(taxaEntregaSugerida(km, cfg))}${
+        longe != null ? ` com ${pedidoMinimo(km, cfg)} caixas ou mais; abaixo disso a taxa é ${formatarReais(longe)} (R$ 2 por km, lugar acima de ${TAXA_LONGE.a_partir_km} km). Diga as duas ao cliente` : ""
+      }. Pedido mínimo para entrega: ${pedidoMinimo(km, cfg)} caixas (o 1º pedido pode ser menor, encaixado na rota da região).${
         cfgRobo.emergencial_ligada && taxaEmergencial(km, cfgRobo.emergencial_faixas) != null
           ? ` Rota emergencial (só caso extremo, abaixo do mínimo, equipe confirma): ${formatarReais(taxaEmergencial(km, cfgRobo.emergencial_faixas)!)}.`
           : ""

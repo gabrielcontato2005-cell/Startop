@@ -3,7 +3,7 @@ import { lerCatalogo, lerConfig, lerRegras } from "@/lib/dados";
 import { consultar, consultarUm } from "@/lib/db";
 import { configAtacado } from "@/lib/leads-config";
 import { ehCodigo, fotoDaCaixa } from "@/lib/regras/catalogo";
-import { taxaEntregaSugerida } from "@/lib/regras/entrega";
+import { pedidoMinimo, taxaAbaixoDoMinimo, taxaEntregaSugerida } from "@/lib/regras/entrega";
 import { hojeSP } from "@/lib/regras/horario";
 import Catalogo, { type Edicao, type ItemCatalogo } from "./catalogo";
 
@@ -73,7 +73,14 @@ export default async function Pedir({ searchParams }: PageProps<"/pedir">) {
       whatsapp={cfg.fabrica_whatsapp ?? configAtacado.whatsapp}
       horario={`${cfg.horario_abertura} às ${cfg.horario_fechamento}`}
       enderecoLoja={cfg.fabrica_endereco}
-      editando={editando && { ...editando, taxa_centavos: editando.tipo === "entrega" && editando.distancia_km != null ? taxaEntregaSugerida(editando.distancia_km, cfg) : null }}
+      editando={
+        editando && {
+          ...editando,
+          taxa_centavos: editando.tipo === "entrega" && editando.distancia_km != null ? taxaEntregaSugerida(editando.distancia_km, cfg) : null,
+          taxa_abaixo_centavos: editando.tipo === "entrega" ? taxaAbaixoDoMinimo(editando.distancia_km ?? null, cfg) : null,
+          minimo: editando.tipo === "entrega" ? pedidoMinimo(editando.distancia_km ?? null, cfg) : null,
+        }
+      }
     />
   );
 }
