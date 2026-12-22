@@ -51,6 +51,10 @@ export type Edicao = {
   tipo: "entrega" | "retirada";
   pagamento: "pix" | "dinheiro" | "cartao_credito";
   data: string;
+  /** distância do cadastro (servidor) */
+  distancia_km?: number | null;
+  /** taxa que o servidor vai cobrar na alteração (pela distância do cadastro); null = a definir */
+  taxa_centavos?: number | null;
 };
 
 type Fbq = (acao: string, evento: string, dados?: Record<string, unknown>) => void;
@@ -249,7 +253,8 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
   const caixas = escolhidos.reduce((s, i) => s + (produtos.get(i.produto_id)!.categoria === "outros" ? 0 : i.quantidade), 0);
   const desconto1 = Math.min(descontoPrimeiroPedido(caixas, direito1 === true, tipo === "entrega"), subtotal - desconto);
   const acrescimo = pagamento === "cartao_credito" ? percentualDe(subtotal - desconto - desconto1, cartaoPct) : 0;
-  const taxaEntrega = tipo === "entrega" && frete && frete !== "calculando" ? frete.taxa_centavos : 0;
+  // na alteração o endereço é o do cadastro: a taxa vem do servidor, não do cálculo pelo mapa
+  const taxaEntrega = tipo !== "entrega" ? 0 : editando ? (editando.taxa_centavos ?? 0) : frete && frete !== "calculando" ? frete.taxa_centavos : 0;
   const total = subtotal - desconto - desconto1 + acrescimo + taxaEntrega;
   const semDireito1 = tipo === "entrega" && direito1 === false && caixas >= PRIMEIRO_PEDIDO.minimo_caixas;
   const unidades = escolhidos.reduce((s, i) => s + i.quantidade, 0);
