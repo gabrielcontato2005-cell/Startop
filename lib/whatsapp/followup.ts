@@ -62,6 +62,10 @@ export async function rodarFollowup(agora = new Date()) {
        from whatsapp_contatos
       where etapa not in ('fechou', 'perdido', 'nao_incomodar') and robo_ativo and not reclamacao_aberta and followups_enviados < $1
         and greatest(ultima_entrada_em, ultima_saida_em) < now() - interval '20 hours'
+        -- já pediu depois da conversa: não é quem sumiu (pedido do catálogo ou da equipe)
+        and not exists (select 1 from pedidos p join clientes cl on cl.id = p.cliente_id
+                         where cl.whatsapp = whatsapp_contatos.whatsapp and p.status <> 'cancelado'
+                           and p.criado_em > coalesce(whatsapp_contatos.ultima_entrada_em, whatsapp_contatos.criado_em) - interval '1 day')
       order by greatest(ultima_entrada_em, ultima_saida_em) desc limit 300`,
     [cfg.followup_max],
   );
