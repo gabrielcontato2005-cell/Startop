@@ -206,34 +206,46 @@ export function montarAnuncio(l: LinhaInsight, info: InfoAnuncio | undefined, le
 }
 
 export type Veredito = {
-  tipo: "escalar" | "manter" | "aprendendo" | "atencao" | "pausar";
+  tipo: "escalar" | "manter" | "aprendendo" | "trocar" | "atencao" | "pausar";
   titulo: string;
   porque: string;
 };
 
-/** Gargalo do funil: o primeiro número ruim é onde mexer (gancho → clique → página). */
-export function gargalo(a: Anuncio): string | null {
+/** Onde o funil trava: no criativo (gancho, clique, cansaço) ou na página. O primeiro número ruim é onde mexer. */
+export function problema(a: Anuncio): { onde: "criativo" | "pagina"; texto: string } | null {
   if (a.impressoes < 500) return null;
-  if (a.video && a.video.gancho < 0.25) return `gancho fraco: só ${pct(a.video.gancho)} assistem 3 s (bom é 25%+). Troque o começo do vídeo.`;
+  if (a.video && a.video.gancho < 0.25)
+    return { onde: "criativo", texto: `gancho fraco: só ${pct(a.video.gancho)} assistem 3 s (bom é 25%+). Troque o começo do vídeo.` };
   if ((a.segmento === "leads" || a.segmento === "vendas" || a.segmento === "trafego") && a.ctrLink < 0.01)
-    return `pouca gente clica: CTR ${pct(a.ctrLink, 2)} (bom é 1%+). Teste outra chamada ou oferta.`;
+    return { onde: "criativo", texto: `pouca gente clica: CTR ${pct(a.ctrLink, 2)} (bom é 1%+). Troque o criativo ou teste outra chamada.` };
   if (a.cliquesLink >= 20 && a.visualizacoesPagina > 0 && a.visualizacoesPagina / a.cliquesLink < 0.7)
-    return `${pct(1 - a.visualizacoesPagina / a.cliquesLink)} clicam e não esperam a página abrir. Página lenta?`;
-  if (a.frequencia > 3) return `frequência ${a.frequencia.toFixed(1)}: o mesmo público já viu muitas vezes. Renove o criativo.`;
+    return { onde: "pagina", texto: `${pct(1 - a.visualizacoesPagina / a.cliquesLink)} clicam e não esperam a página abrir. Página lenta?` };
+  if (a.frequencia > 3)
+    return { onde: "criativo", texto: `frequência ${a.frequencia.toFixed(1)}: o mesmo público já viu muitas vezes. Suba um criativo novo.` };
   return null;
+}
+
+/** Gargalo do funil em texto (gancho → clique → página → cansaço). */
+export function gargalo(a: Anuncio): string | null {
+  return problema(a)?.texto ?? null;
 }
 
 /**
  * Veredito de um anúncio comparado com a média do segmento (mesmo objetivo).
  * Regras do playbook: não julgar antes de gastar ~2x o custo médio; pausar quem gastou 3x sem resultado ou custa
- * 2x a média com CTR baixo; escalar (+20%) quem tem 3+ resultados a 70% da média ou menos e frequência < 3.
+ * 2x a média com CTR baixo; escalar (+20%) quem tem 3+ resultados a 70% da média ou menos e frequência < 3;
+ * trocar o criativo quando o gancho, o clique ou a frequência mostram cansaço.
  */
 export function veredito(a: Anuncio, custoMedio: number | null): Veredito {
   const parado = a.status !== "ACTIVE";
   const ref = custoMedio ?? 0;
   const minimo = Math.max(ref * 2, 15);
   if (a.gasto < minimo && a.resultados < 3)
-    return { tipo: "aprendendo", titulo: parado ? "Pouco dado" : "Aprendendo", porque: `gastou ${reais(a.gasto)}; espere chegar a ${reais(minimo)} antes de julgar.` };
+    return {
+      tipo: "aprendendo",
+      titulo: parado ? "Pouco dado" : "Aprendendo",
+      porque: `gastou ${reais(a.gasto)}; espere chegar a ${reais(minimo)} antes de julgar. Mantenha o orçamento.`,
+    };
   if (a.resultados === 0)
     return { tipo: "pausar", titulo: "Pausar", porque: `gastou ${reais(a.gasto)} e ainda não trouxe ${a.resultado}.` };
   const cpr = a.custoPorResultado ?? Infinity;
@@ -242,12 +254,116 @@ export function veredito(a: Anuncio, custoMedio: number | null): Veredito {
   if (ref > 0 && a.resultados >= 3 && cpr <= 0.7 * ref && a.frequencia < 3)
     return {
       tipo: "escalar",
-      titulo: "Escalar +20%",
-      porque: `${custoTexto(cpr, a.resultado)}, ${pct(1 - cpr / ref)} mais barato que a média. Aumente 20% a cada 2-3 dias.`,
+      titulo: "Aumentar orçamento",
+      porque: `${custoTexto(cpr, a.resultado)}, ${pct(1 - cpr / ref)} mais barato que a média. Suba 20% o orçamento da campanha dele a cada 2-3 dias.`,
     };
-  const g = gargalo(a);
-  if (g) return { tipo: "atencao", titulo: "Ajustar", porque: g };
-  return { tipo: "manter", titulo: "Manter", porque: `dentro da média do objetivo (${custoTexto(cpr, a.resultado)}).` };
+  const p = problema(a);
+  if (p?.onde === "criativo") return { tipo: "trocar", titulo: "Trocar criativo", porque: p.texto };
+  if (p) return { tipo: "atencao", titulo: "Ajustar página", porque: p.texto };
+  return { tipo: "manter", titulo: "Manter", porque: `dentro da média do objetivo (${custoTexto(cpr, a.resultado)}). Mantenha o orçamento.` };
+}
+
+export type DecisaoOrcamento = {
+  campanhaId: string;
+  campanha: string;
+  conta: string;
+  segmento: Segmento;
+  gasto: number;
+  resultados: number;
+  resultado: string;
+  custo: number | null;
+  tipo: "aumentar" | "manter" | "aprendendo" | "reduzir";
+  titulo: string;
+  porque: string;
+};
+
+/**
+ * Orçamento por campanha (é onde a Meta guarda a verba, não no anúncio).
+ * Aumentar 20% quando já tem resultado suficiente, frequência abaixo de 2,5 e o custo não piorou mais de 15% contra
+ * o período anterior (ou há anúncio para escalar); reduzir quando metade da verba está em anúncios para pausar;
+ * manter enquanto aprende (menos de 5 resultados) ou quando está na média.
+ * `custoAntes` = custo por resultado da campanha no período anterior, quando houver.
+ */
+export function orcamentoDaCampanha(
+  anuncios: (Anuncio & { veredito: Veredito })[],
+  custoAntes: number | null = null,
+): DecisaoOrcamento {
+  const a0 = anuncios[0];
+  const gasto = soma(anuncios, (a) => a.gasto);
+  const resultados = soma(anuncios, (a) => a.resultados);
+  const custo = resultados > 0 ? gasto / resultados : null;
+  const impressoes = soma(anuncios, (a) => a.impressoes);
+  const frequencia = impressoes > 0 ? soma(anuncios, (a) => a.frequencia * a.impressoes) / impressoes : 0;
+  const gastoPausar = soma(
+    anuncios.filter((a) => a.veredito.tipo === "pausar"),
+    (a) => a.gasto,
+  );
+  const temEscalar = anuncios.some((a) => a.veredito.tipo === "escalar");
+  const base = {
+    campanhaId: a0.campanhaId,
+    campanha: a0.campanha,
+    conta: a0.conta,
+    segmento: a0.segmento,
+    gasto,
+    resultados,
+    resultado: a0.resultado,
+    custo,
+  };
+  const piorou = custo != null && custoAntes != null && custoAntes > 0 ? custo / custoAntes - 1 : null;
+
+  if (resultados < 5 && gastoPausar < gasto * 0.5)
+    return {
+      ...base,
+      tipo: "aprendendo",
+      titulo: "Manter (aprendendo)",
+      porque: `${resultados} ${resultados === 1 ? singular(a0.resultado) : a0.resultado} até agora. Não mexa no orçamento até ter 5+ resultados no período.`,
+    };
+  if (gasto > 0 && gastoPausar >= gasto * 0.5)
+    return {
+      ...base,
+      tipo: "reduzir",
+      titulo: "Segurar verba",
+      porque: `${pct(gastoPausar / gasto)} da verba está em anúncios para pausar. Pause-os antes de pôr mais dinheiro aqui.`,
+    };
+  if (frequencia >= 2.5)
+    return {
+      ...base,
+      tipo: "manter",
+      titulo: "Manter orçamento",
+      porque: `frequência ${frequencia.toFixed(1)}: mais verba agora só repete para o mesmo público. Suba criativo novo antes de aumentar.`,
+    };
+  if (piorou != null && piorou > 0.15)
+    return {
+      ...base,
+      tipo: "manter",
+      titulo: "Manter orçamento",
+      porque: `o custo subiu ${pct(piorou)} contra o período anterior (${custoTexto(custo, a0.resultado)}). Espere estabilizar.`,
+    };
+  if (temEscalar || (piorou != null && piorou <= 0))
+    return {
+      ...base,
+      tipo: "aumentar",
+      titulo: "Aumentar 20%",
+      porque: `${custoTexto(custo, a0.resultado)}${piorou != null ? (piorou < 0 ? `, ${pct(-piorou)} mais barato que no período anterior` : ", igual ao período anterior") : ""}, público ainda fresco. Suba 20% e espere 2-3 dias antes do próximo aumento.`,
+    };
+  return {
+    ...base,
+    tipo: "manter",
+    titulo: "Manter orçamento",
+    porque: `${custoTexto(custo, a0.resultado)}, estável. Mantenha e reavalie em 2-3 dias.`,
+  };
+}
+
+/** Agrupa os anúncios por campanha e dá a decisão de orçamento de cada uma (custo anterior opcional por campanha). */
+export function orcamentoPorCampanha(
+  anuncios: (Anuncio & { veredito: Veredito })[],
+  custoAntesPorCampanha: Map<string, number | null> = new Map(),
+): DecisaoOrcamento[] {
+  const grupos = new Map<string, (Anuncio & { veredito: Veredito })[]>();
+  for (const a of anuncios) grupos.set(a.campanhaId, [...(grupos.get(a.campanhaId) ?? []), a]);
+  return [...grupos.values()]
+    .map((g) => orcamentoDaCampanha(g, custoAntesPorCampanha.get(g[0].campanhaId) ?? null))
+    .sort((x, y) => y.gasto - x.gasto);
 }
 
 export type ResumoSegmento = {

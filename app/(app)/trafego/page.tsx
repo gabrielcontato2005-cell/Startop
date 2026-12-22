@@ -17,12 +17,14 @@ import {
   compacto,
   custoTexto,
   montarAnuncio,
+  orcamentoPorCampanha,
   pct,
   periodoAnterior,
   reais,
   resumirPorSegmento,
   variacao,
   type Anuncio,
+  type DecisaoOrcamento,
   type LeadsDoAnuncio,
   type LinhaInsight,
   type ResumoSegmento,
@@ -211,11 +213,18 @@ export default async function Trafego({ searchParams }: PageProps<"/trafego">) {
   const leadsQuentes = leads.filter((l) => l.temperatura === "quente").length;
   const comparacao = COMPARACAO[periodo];
 
-  const decisoes = segmentos
-    .flatMap((s) => s.anuncios)
-    .filter((a) => a.status === "ACTIVE" && (a.veredito.tipo === "escalar" || a.veredito.tipo === "pausar" || a.veredito.tipo === "atencao"))
-    .sort((a, b) => ORDEM_DECISAO[a.veredito.tipo] - ORDEM_DECISAO[b.veredito.tipo] || b.gasto - a.gasto);
-  const porTipo = (t: Veredito["tipo"]) => decisoes.filter((a) => a.veredito.tipo === t);
+  const ativosAvaliados = segmentos.flatMap((s) => s.anuncios).filter((a) => a.status === "ACTIVE");
+  const decisoes = [...ativosAvaliados].sort((a, b) => ORDEM_DECISAO[a.veredito.tipo] - ORDEM_DECISAO[b.veredito.tipo] || b.gasto - a.gasto);
+  const porTipo = (...t: Veredito["tipo"][]) => decisoes.filter((a) => t.includes(a.veredito.tipo));
+  // custo por resultado de cada campanha no período anterior, para ver se o custo piorou antes de aumentar verba
+  const custoAntesPorCampanha = new Map<string, number | null>();
+  const somaAntes = new Map<string, { gasto: number; resultados: number }>();
+  for (const a of anunciosAntes) {
+    const t = somaAntes.get(a.campanhaId) ?? { gasto: 0, resultados: 0 };
+    somaAntes.set(a.campanhaId, { gasto: t.gasto + a.gasto, resultados: t.resultados + a.resultados });
+  }
+  for (const [id, t] of somaAntes) custoAntesPorCampanha.set(id, t.resultados > 0 ? t.gasto / t.resultados : null);
+  const orcamentos = orcamentoPorCampanha(ativosAvaliados, custoAntesPorCampanha);
 
   const campeao = segmentos
     .flatMap((s) => s.anuncios.slice(0, 1).map((a) => ({ a, s })))
@@ -396,12 +405,16 @@ export default async function Trafego({ searchParams }: PageProps<"/trafego">) {
 
           {/* decisões */}
           <Bloco id="decisoes" titulo="Decisões para hoje">
-            <div className="grid gap-3 md:grid-cols-3">
-              <Decisao tipo="escalar" titulo="Escalar" texto="Aumentar orçamento dos melhores anúncios" itens={porTipo("escalar")} exemplo={exemplo} conta={contaLink} />
-              <Decisao tipo="pausar" titulo="Pausar" texto="Pausar anúncios com baixo desempenho" itens={porTipo("pausar")} exemplo={exemplo} conta={contaLink} />
-              <Decisao tipo="atencao" titulo="Ajustar" texto="Testar novas variações e públicos" itens={porTipo("atencao")} exemplo={exemplo} conta={contaLink} />
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <Decisao tipo="escalar" titulo="Aumentar orçamento" texto="Anúncios bons e baratos: dá para pôr mais verba" itens={porTipo("escalar")} exemplo={exemplo} conta={contaLink} />
+              <Decisao tipo="manter" titulo="Manter orçamento" texto="Na média ou aprendendo: não mexa agora" itens={porTipo("manter", "aprendendo")} exemplo={exemplo} conta={contaLink} />
+              <Decisao tipo="trocar" titulo="Trocar criativo" texto="Gancho fraco, pouco clique ou público cansado" itens={porTipo("trocar", "atencao")} exemplo={exemplo} conta={contaLink} />
+              <Decisao tipo="pausar" titulo="Pausar" texto="Gastando sem trazer resultado" itens={porTipo("pausar")} exemplo={exemplo} conta={contaLink} />
             </div>
-            <p className="mt-2 text-[11px] text-white/40">Toque num bloco para ver quais anúncios e por quê. O painel só lê a conta: pausar ou aumentar verba é você quem faz no Gerenciador.</p>
+            {orcamentos.length > 0 && <OrcamentoCampanhas itens={orcamentos} exemplo={exemplo} conta={contaLink} />}
+            <p className="mt-2 text-[11px] text-white/40">
+              Toque num bloco para ver quais anúncios e por quê. A verba fica na campanha (não no anúncio): suba no máximo 20% por vez, a cada 2-3 dias. O painel só lê a conta: quem muda é você, no Gerenciador.
+            </p>
           </Bloco>
 
           {/* objetivos */}
@@ -574,12 +587,13 @@ const MENU = [
   { id: "leads", nome: "Leads", icone: "👥" },
 ];
 
-const ORDEM_DECISAO: Record<Veredito["tipo"], number> = { pausar: 0, escalar: 1, atencao: 2, manter: 3, aprendendo: 4 };
+const ORDEM_DECISAO: Record<Veredito["tipo"], number> = { pausar: 0, escalar: 1, trocar: 2, atencao: 3, manter: 4, aprendendo: 5 };
 
 const COR_VEREDITO: Record<Veredito["tipo"], string> = {
   escalar: "bg-amarelo/15 text-amarelo ring-amarelo/50",
   manter: "bg-violet-400/15 text-violet-200 ring-violet-400/30",
   aprendendo: "bg-white/10 text-white/70 ring-white/20",
+  trocar: "bg-orange-400/15 text-orange-200 ring-orange-400/40",
   atencao: "bg-orange-400/15 text-orange-200 ring-orange-400/40",
   pausar: "bg-red-500/15 text-red-300 ring-red-500/40",
 };
@@ -669,8 +683,9 @@ function Decisao({ tipo, titulo, texto, itens, exemplo, conta }: { tipo: Veredit
   const estilo = {
     escalar: { caixa: "bg-gradient-to-br from-amarelo/25 to-amarelo/5 ring-amarelo/70 shadow-lg shadow-amarelo/10", icone: "bg-amarelo/90 text-roxo-escuro", simbolo: "🚀" },
     pausar: { caixa: "bg-gradient-to-br from-violet-500/20 to-white/[0.03] ring-violet-400/40", icone: "bg-violet-500/40 text-white", simbolo: "⏸" },
-    atencao: { caixa: "bg-gradient-to-br from-violet-500/20 to-white/[0.03] ring-violet-400/40", icone: "bg-violet-500/40 text-white", simbolo: "🎚️" },
-  }[tipo as "escalar" | "pausar" | "atencao"];
+    manter: { caixa: "bg-gradient-to-br from-violet-500/20 to-white/[0.03] ring-violet-400/40", icone: "bg-violet-500/40 text-white", simbolo: "⚖️" },
+    trocar: { caixa: "bg-gradient-to-br from-orange-400/20 to-white/[0.03] ring-orange-400/40", icone: "bg-orange-400/40 text-white", simbolo: "🔄" },
+  }[tipo as "escalar" | "pausar" | "manter" | "trocar"];
   return (
     <details className={`group min-w-0 rounded-2xl p-3 ring-1 ${estilo.caixa}`}>
       <summary className="flex cursor-pointer list-none items-center gap-3">
@@ -702,6 +717,44 @@ function Decisao({ tipo, titulo, texto, itens, exemplo, conta }: { tipo: Veredit
         </ul>
       )}
     </details>
+  );
+}
+
+const COR_ORCAMENTO: Record<DecisaoOrcamento["tipo"], string> = {
+  aumentar: "bg-amarelo/15 text-amarelo ring-amarelo/50",
+  manter: "bg-violet-400/15 text-violet-200 ring-violet-400/30",
+  aprendendo: "bg-white/10 text-white/70 ring-white/20",
+  reduzir: "bg-red-500/15 text-red-300 ring-red-500/40",
+};
+
+/** Orçamento de cada campanha: aumentar, manter ou segurar, com o motivo. */
+function OrcamentoCampanhas({ itens, exemplo, conta }: { itens: DecisaoOrcamento[]; exemplo: boolean; conta: string }) {
+  return (
+    <div className="mt-3 rounded-2xl bg-black/20 p-3 ring-1 ring-white/10">
+      <div className="mb-2 text-sm font-bold">💸 Orçamento por campanha</div>
+      <ul className="space-y-2">
+        {itens.map((c) => (
+          <li key={c.campanhaId} className="rounded-xl bg-white/[0.04] p-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <b className="min-w-0 flex-1 truncate text-sm">{c.campanha}</b>
+              <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ring-1 ${COR_ORCAMENTO[c.tipo]}`}>{c.titulo}</span>
+              <a
+                href={exemplo ? linkGerenciador(conta) : `https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=${c.conta}&selected_campaign_ids=${c.campanhaId}`}
+                target="_blank"
+                rel="noopener"
+                className="shrink-0 font-semibold text-amarelo"
+              >
+                Abrir ↗
+              </a>
+            </div>
+            <div className="mt-1 text-white/45 tabular-nums">
+              {reais(c.gasto)} · {compacto(c.resultados)} {c.resultado} · {custoTexto(c.custo, c.resultado)}
+            </div>
+            <p className="mt-0.5 text-white/65">{c.porque}</p>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
