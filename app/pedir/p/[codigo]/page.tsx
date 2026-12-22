@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { lerConfig } from "@/lib/dados";
 import { consultar, consultarUm } from "@/lib/db";
+import { CHEFE_DE_ROTAS, HORARIO_EQUIPE } from "@/lib/contatos-equipe";
 import { configAtacado } from "@/lib/leads-config";
 import { NOME_ETAPA, ehCodigo, linhaDoTempo } from "@/lib/regras/catalogo";
 import { formatarReais } from "@/lib/regras/dinheiro";
@@ -143,6 +144,15 @@ export default async function Acompanhar({ params }: PageProps<"/pedir/p/[codigo
       >
         Falar no WhatsApp
       </a>
+      {!cancelado && p.status !== "entregue" && (
+        <p className="mt-3 text-center text-sm text-white/60">
+          Dúvidas sobre a entrega: {CHEFE_DE_ROTAS.nome}, {CHEFE_DE_ROTAS.papel},{" "}
+          <a href={linkWhatsapp(CHEFE_DE_ROTAS.whatsapp, `Olá, ${CHEFE_DE_ROTAS.nome}! Sobre o pedido nº ${p.numero}.`)} className="font-bold text-emerald-300 underline">
+            {CHEFE_DE_ROTAS.telefone}
+          </a>
+          <span className="block text-xs text-white/45">Atende {HORARIO_EQUIPE}.</span>
+        </p>
+      )}
       <Link href="/pedir" className="mt-3 flex min-h-12 items-center justify-center rounded-2xl bg-white/[0.06] font-bold ring-1 ring-white/15">
         Fazer novo pedido
       </Link>
