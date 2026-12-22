@@ -4,6 +4,7 @@ import {
   custoTexto,
   metricasVideo,
   montarAnuncio,
+  orcamentoDaCampanha,
   periodoAnterior,
   variacao,
   resultadoDaLinha,
@@ -107,8 +108,35 @@ describe("veredito", () => {
   });
   it("manda renovar criativo com frequência alta", () => {
     const v = veredito(anuncio({ spend: "100", frequency: "3.8", actions: [{ action_type: "lead", value: "10" }] }), 10);
-    expect(v.tipo).toBe("atencao");
+    expect(v.tipo).toBe("trocar");
     expect(v.porque).toContain("frequência");
+  });
+});
+
+describe("orçamento por campanha", () => {
+  const ad = (id: string, x: Partial<LinhaInsight>) => {
+    const a = montarAnuncio(linha({ ad_id: id, campaign_id: "c1", campaign_name: "Leads", ...x }), { status: "ACTIVE", miniatura: null, video: false }, undefined);
+    return { ...a, veredito: veredito(a, 5) };
+  };
+  it("mantém enquanto aprende (menos de 5 resultados)", () => {
+    expect(orcamentoDaCampanha([ad("1", { spend: "10", actions: [{ action_type: "lead", value: "2" }] })]).tipo).toBe("aprendendo");
+  });
+  it("segura a verba quando metade está em anúncio para pausar", () => {
+    const r = orcamentoDaCampanha([ad("1", { spend: "60", actions: [] }), ad("2", { spend: "20", actions: [{ action_type: "lead", value: "6" }] })]);
+    expect(r.tipo).toBe("reduzir");
+  });
+  it("aumenta quando o custo caiu contra o período anterior e o público está fresco", () => {
+    const r = orcamentoDaCampanha([ad("1", { spend: "40", frequency: "1.4", actions: [{ action_type: "lead", value: "10" }] })], 5);
+    expect(r.tipo).toBe("aumentar");
+    expect(r.porque).toContain("20%");
+  });
+  it("mantém quando o custo subiu mais de 15%", () => {
+    expect(orcamentoDaCampanha([ad("1", { spend: "60", frequency: "1.4", actions: [{ action_type: "lead", value: "10" }] })], 4).tipo).toBe("manter");
+  });
+  it("mantém com frequência alta, mesmo barato", () => {
+    const r = orcamentoDaCampanha([ad("1", { spend: "40", frequency: "2.8", actions: [{ action_type: "lead", value: "10" }] })], 5);
+    expect(r.tipo).toBe("manter");
+    expect(r.porque).toContain("criativo novo");
   });
 });
 
