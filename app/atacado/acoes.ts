@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { after } from "next/server";
 import { z } from "zod";
 import { consultar, consultarUm } from "@/lib/db";
+import { lerConfig } from "@/lib/dados";
 import { configAtacado } from "@/lib/leads-config";
 import { enviarEventosMeta } from "@/lib/meta-capi";
 import { avisarEquipe } from "@/lib/push";
@@ -22,7 +23,7 @@ import {
 import { normalizarWhatsapp } from "@/lib/regras/telefone";
 
 export type ResultadoLeadAtacado =
-  | { ok: true; temperatura: TemperaturaAtacado; rota: RotaAtacado; mensagem: string; qualificado: boolean }
+  | { ok: true; temperatura: TemperaturaAtacado; rota: RotaAtacado; mensagem: string; qualificado: boolean; whatsapp: string }
   | { ok: false; erro: string };
 
 const Entrada = z.object({
@@ -60,7 +61,9 @@ export async function enviarLeadAtacado(entrada: EntradaLeadAtacado): Promise<Re
 
   const q = qualificarAtacado(respostas);
   const mensagem = mensagemWhatsappAtacado({ nome: d.nome, loja: instagram, cidade: d.cidade, respostas });
-  const resposta: ResultadoLeadAtacado = { ok: true, temperatura: q.temperatura, rota: q.rota, mensagem, qualificado: q.temperatura === "quente" };
+  // WhatsApp de vendas das Configurações (o mesmo do /pedir): troca sem novo deploy
+  const zapVendas = (await lerConfig().then((c) => c.fabrica_whatsapp).catch(() => null))?.replace(/\D/g, "") || configAtacado.whatsapp;
+  const resposta: ResultadoLeadAtacado = { ok: true, temperatura: q.temperatura, rota: q.rota, mensagem, qualificado: q.temperatura === "quente", whatsapp: zapVendas };
 
   // robô: preencheu o campo escondido ou respondeu tudo em menos de 4 segundos. Finge que deu certo e não grava.
   const segundos = Math.round((Date.now() - d.inicio) / 1000);
