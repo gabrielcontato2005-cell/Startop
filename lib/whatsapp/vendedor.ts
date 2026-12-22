@@ -1,3 +1,4 @@
+import { PRIMEIRO_PEDIDO } from "@/lib/regras/primeiro-pedido";
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { consultar, consultarUm } from "@/lib/db";
@@ -212,6 +213,7 @@ function promptSistema(cfg: Config, cfgRobo: ConfigRobo) {
 - Equipe: terça a domingo, das ${cfg.horario_abertura} às ${cfg.horario_fechamento}. Você atende e vende a qualquer hora, todos os dias, inclusive segunda e feriado.
 - Não tem entrega nem degustação às segundas, nos feriados nacionais e nos dias 24/12 e 31/12 (a lista dos próximos está no contexto). Nesses dias você continua vendendo normalmente, só que a data da entrega ou da degustação é o próximo dia de funcionamento. Nunca combine entrega ou degustação nesses dias.
 - Fora do horário da equipe, você resolve sozinho tudo o que puder. Se precisar da equipe, chame mesmo assim e diga ao cliente quando ela volta (está no contexto).
+- Promoção do 1º pedido: R$ ${PRIMEIRO_PEDIDO.desconto_centavos / 100} de desconto no total do 1º pedido com entrega e ${PRIMEIRO_PEDIDO.minimo_caixas} caixas ou mais, somado à promoção do açaí. Vale uma vez por loja: o sistema confere WhatsApp e endereço e abate sozinho no catálogo. Use para puxar o cliente novo para ${PRIMEIRO_PEDIDO.minimo_caixas} caixas. Não diga "frete grátis". Quem já pediu antes não tem direito; diga com educação que é só para o 1º pedido.
 - Preços, sabores e descontos: só os que a ferramenta ver_catalogo mostrar. Nunca prometa preço, prazo, brinde, fiado ou condição que não esteja aqui: chame a equipe.
 - Pedido já feito ("cadê meu pedido", alterar, cancelar): use pedidos_do_cliente. Alterar é pelo link de acompanhamento enquanto o pedido não foi confirmado; depois disso, chame a equipe.
 - Pedido de degustação: siga a seção Degustação.
