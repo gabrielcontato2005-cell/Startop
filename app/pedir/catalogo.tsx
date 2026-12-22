@@ -635,28 +635,48 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
         </div>
         {promo ? (
           <div className="mt-3 rounded-2xl bg-gradient-to-br from-amarelo/25 to-emerald-400/15 p-4 ring-1 ring-amarelo/50">
-            <p className="text-xs font-extrabold uppercase tracking-wide text-amarelo">🔥 Promoção de atacado</p>
-            <p className="mt-1 text-base font-extrabold leading-snug">
-              A partir de {promo.minimo} caixas de açaí {promo.litros} L, cada caixa sai mais barata:
+            <p className="text-xs font-extrabold uppercase tracking-wide text-amarelo">🔥 Promoção de atacado · açaí</p>
+            <p className="mt-1 text-lg font-extrabold leading-snug">
+              Leve {promo.minimo} caixas de açaí ou mais e pague {formatarReais(promo.linhas[0].de - promo.linhas[0].por)} a menos em cada caixa
             </p>
-            <div className="mt-2 grid gap-2">
+            <ul className="mt-2 space-y-1 text-sm text-white/85">
+              <li>✅ Vale para a caixa de açaí de <b>{promo.litros} litros</b> (a de 5 litros não entra).</li>
+              <li>✅ Pode <b>misturar os sabores</b>: contamos a soma das caixas.</li>
+              <li>✅ O desconto entra <b>sozinho</b> no total, não precisa pedir.</li>
+            </ul>
+            <div className="mt-3 grid gap-2">
               {promo.linhas.map((l) => (
-                <div key={l.linha} className="flex items-baseline justify-between rounded-xl bg-black/20 px-3 py-2">
-                  <span className="text-sm font-semibold text-white/85">{l.linha}</span>
-                  <span>
-                    <s className="mr-2 text-xs text-white/45">{formatarReais(l.de)}</s>
-                    <b className="text-lg text-amarelo">{formatarReais(l.por)}</b>
-                  </span>
+                <div key={l.linha} className="rounded-xl bg-black/25 px-3 py-2">
+                  <div className="text-sm font-bold text-white">{l.linha} {promo.litros} L</div>
+                  <div className="mt-1 grid grid-cols-2 gap-2 text-xs">
+                    <span className="text-white/60">
+                      Menos de {promo.minimo} caixas
+                      <b className="block text-base text-white/70">{formatarReais(l.de)} cada</b>
+                    </span>
+                    <span className="text-amarelo">
+                      {promo.minimo} caixas ou mais
+                      <b className="block text-lg">{formatarReais(l.por)} cada</b>
+                    </span>
+                  </div>
                 </div>
               ))}
             </div>
             <p className="mt-2 text-xs text-white/70">
-              {caixasPromo >= promo.minimo
-                ? "✓ Seu pedido já está com o preço da promoção."
-                : caixasPromo > 0
-                  ? `Você tem ${caixasPromo}. Faltam ${promo.minimo - caixasPromo} para pegar a promoção.`
-                  : "Pode misturar os sabores: vale a soma das caixas."}
+              Exemplo: {promo.minimo} caixas de {promo.linhas[0].linha} saem {formatarReais(promo.linhas[0].por * promo.minimo)} em vez de{" "}
+              {formatarReais(promo.linhas[0].de * promo.minimo)}. Você economiza {formatarReais((promo.linhas[0].de - promo.linhas[0].por) * promo.minimo)}.
             </p>
+            <div className="mt-3">
+              <div className="h-2.5 overflow-hidden rounded-full bg-black/30">
+                <div className="h-full rounded-full bg-amarelo transition-all" style={{ width: `${Math.min(100, (caixasPromo / promo.minimo) * 100)}%` }} />
+              </div>
+              <p className={`mt-1 text-sm font-bold ${caixasPromo >= promo.minimo ? "text-emerald-300" : "text-white/85"}`}>
+                {caixasPromo >= promo.minimo
+                  ? `✓ Você já tem ${caixasPromo} caixas de açaí ${promo.litros} L: o desconto já está no seu pedido.`
+                  : caixasPromo > 0
+                    ? `Você tem ${caixasPromo} de ${promo.minimo} caixas. Falta${promo.minimo - caixasPromo === 1 ? "" : "m"} ${promo.minimo - caixasPromo} para ganhar o desconto.`
+                    : `Seu pedido: 0 de ${promo.minimo} caixas de açaí ${promo.litros} L.`}
+              </p>
+            </div>
           </div>
         ) : (
           faixaDesconto && (
