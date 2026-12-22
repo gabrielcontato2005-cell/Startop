@@ -155,3 +155,14 @@ export async function mudarDegustacao(dados: FormData) {
   }
   revalidatePath("/whatsapp/degustacoes");
 }
+
+/** A equipe resolveu a reclamação: o contato volta para o follow-up. */
+export async function resolverReclamacao(dados: FormData) {
+  await exigirEquipe();
+  const id = String(dados.get("id") ?? "");
+  if (!ehUuid(id)) return;
+  await consultar(`update whatsapp_contatos set reclamacao_aberta = false where id = $1`, [id]);
+  await consultar(`update whatsapp_feedbacks set resolvido_em = now() where contato_id = $1 and tipo = 'reclamacao' and resolvido_em is null`, [id]);
+  revalidatePath(`/whatsapp/${id}`);
+  revalidatePath("/whatsapp/feedbacks");
+}

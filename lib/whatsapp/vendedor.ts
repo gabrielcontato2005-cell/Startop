@@ -123,6 +123,22 @@ const FERRAMENTAS: Anthropic.Beta.BetaTool[] = [
     strict: true,
   },
   {
+    name: "registrar_feedback",
+    description:
+      "Registra um elogio ou uma reclamação do cliente e avisa a equipe no celular. Reclamação: chame depois de entender o que aconteceu (pedido, dia, produto). Elogio: chame depois de agradecer; pode_publicar só é true se o cliente disse que podemos postar o elogio.",
+    input_schema: {
+      type: "object",
+      properties: {
+        tipo: { type: "string", enum: ["elogio", "reclamacao"] },
+        resumo: { type: "string", description: "O que o cliente disse, em 1 ou 2 frases, com pedido e produto se houver" },
+        pode_publicar: { type: "boolean", description: "Cliente autorizou postar o elogio" },
+      },
+      required: ["tipo", "resumo", "pode_publicar"],
+      additionalProperties: false,
+    },
+    strict: true,
+  },
+  {
     name: "chamar_equipe",
     description:
       "Passa a conversa para uma pessoa da equipe e avisa no celular deles. Use quando: o cliente pedir para falar com uma pessoa; reclamação ou problema com pedido; pedido de fiado, prazo ou condição especial; degustação para agendar; pergunta que as ferramentas não respondem; ou qualquer dúvida em que errar custaria a venda. Depois disso você fica em silêncio nesta conversa.",
@@ -195,6 +211,8 @@ function promptSistema(cfg: Config, cfgRobo: ConfigRobo) {
 - Preços, sabores e descontos: só os que a ferramenta ver_catalogo mostrar. Nunca prometa preço, prazo, brinde, fiado ou condição que não esteja aqui: chame a equipe.
 - Pedido já feito ("cadê meu pedido", alterar, cancelar): use pedidos_do_cliente. Alterar é pelo link de acompanhamento enquanto o pedido não foi confirmado; depois disso, chame a equipe.
 - Pedido de degustação: siga a seção Degustação.
+- Elogio: agradeça de coração, diga que vai passar para a equipe e chame registrar_feedback. Pergunte se podemos postar o elogio dele nas nossas redes (o feedback do cliente é muito importante para a StarTop).
+- Reclamação: acolha sem discutir e sem se defender, peça desculpas pelo transtorno, entenda o que houve (qual pedido, dia, produto, foto se tiver) e chame registrar_feedback com tipo reclamacao. Nunca prometa reembolso, troca ou desconto: quem resolve é a equipe. Enquanto a reclamação estiver aberta, não ofereça venda.
 - Se a pessoa pedir para parar de receber mensagens, respeite na hora: atualizar_contato com etapa nao_incomodar e uma despedida curta.
 ${degustacao}${emergencial}${extra.trim() ? `\n# Instruções do dono\n${extra.trim()}\n` : ""}`;
 }
@@ -302,6 +320,27 @@ async function executar(nome: string, entrada: Record<string, string>, c: Contat
       );
       if (etapa) efeitos.etapa = etapa;
       return "Anotado.";
+    }
+    case "registrar_feedback": {
+      const tipo = entrada.tipo === "reclamacao" ? "reclamacao" : "elogio";
+      const resumo = String(entrada.resumo ?? "").slice(0, 600);
+      const publicar = (entrada as unknown as { pode_publicar?: boolean }).pode_publicar === true;
+      await consultar(`insert into whatsapp_feedbacks (contato_id, tipo, resumo, pode_publicar) values ($1, $2, $3, $4)`, [c.id, tipo, resumo, publicar]);
+      const quem = c.nome || c.nome_perfil || formatarWhatsapp(c.whatsapp);
+      if (tipo === "reclamacao") {
+        efeitos.chamouEquipe = `Reclamação: ${resumo}`;
+        await consultar(
+          `update whatsapp_contatos set reclamacao_aberta = true, robo_pausado_ate = now() + make_interval(hours => $2),
+              observacoes = left(concat_ws(E'\n', observacoes, 'Reclamação: ' || $3), 1000) where id = $1`,
+          [c.id, Math.max(cfgRobo.pausa_equipe_horas, 1), resumo],
+        );
+        await avisarEquipe(`⚠️ Reclamação no WhatsApp: ${quem}`, resumo, `/whatsapp/${c.id}`, `whatsapp-${c.id}`);
+        return "Reclamação registrada e equipe avisada. Diga ao cliente, em 1 ou 2 frases, que sente muito, que a equipe já recebeu e vai resolver com ele por aqui. Não prometa reembolso, troca nem desconto.";
+      }
+      await avisarEquipe(`💜 Elogio no WhatsApp: ${quem}`, `${resumo}${publicar ? " (pode postar)" : ""}`, `/whatsapp/${c.id}`);
+      return publicar
+        ? "Elogio registrado, com autorização para postar. Agradeça de novo e siga a conversa (se fizer sentido, ofereça o próximo pedido)."
+        : "Elogio registrado. Se ainda não perguntou, pergunte se podemos postar o elogio dele nas nossas redes; se ele autorizar, chame registrar_feedback de novo com pode_publicar true.";
     }
     case "chamar_equipe": {
       const motivo = (entrada.motivo ?? "").slice(0, 300);
