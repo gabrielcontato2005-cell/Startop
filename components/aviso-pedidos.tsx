@@ -86,7 +86,7 @@ export default function AvisoPedidos() {
       if (localStorage.getItem(CHAVE_SOM) !== "nao") tocarCampainha();
       if ("Notification" in window && Notification.permission === "granted") {
         try {
-          new Notification("StarTop · " + texto, { body: "Toque para abrir e confirmar.", icon: "/icon-192.png", tag: "pedido-catalogo" });
+          new Notification("StarTop · " + texto, { body: "Toque para abrir e confirmar.", icon: "/icone-marca-192.png", tag: "pedido-catalogo" });
         } catch {
           // alguns celulares só mostram notificação pelo service worker
         }

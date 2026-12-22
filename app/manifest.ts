@@ -11,9 +11,9 @@ export default function manifest(): MetadataRoute.Manifest {
     theme_color: "#3d0b36",
     lang: "pt-BR",
     icons: [
-      { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
-      { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
-      { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+      { src: "/icone-marca-192.png", sizes: "192x192", type: "image/png" },
+      { src: "/icone-marca-512.png", sizes: "512x512", type: "image/png" },
+      { src: "/icone-marca-maskable.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
   };
 }
