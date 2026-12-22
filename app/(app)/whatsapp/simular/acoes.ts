@@ -45,6 +45,12 @@ export async function enviarSimulacao(dados: FormData) {
   if (!texto) return;
 
   const c = await contatoSimulacao(origem);
+  // clique duplo no botão: a mesma mensagem não gera duas respostas
+  const repetida = await consultarUm(
+    `select 1 from whatsapp_mensagens where contato_id = $1 and direcao = 'entrada' and texto = $2 and criado_em > now() - interval '30 seconds'`,
+    [c.id, texto],
+  );
+  if (repetida) return;
   await consultar(
     `insert into whatsapp_mensagens (contato_id, direcao, autor, tipo, texto, respondida) values ($1, 'entrada', 'cliente', $2, $3, true)`,
     [c.id, tipo, texto],

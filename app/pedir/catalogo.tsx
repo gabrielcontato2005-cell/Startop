@@ -452,7 +452,7 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
                   {frete.minimo != null && (
                     <span className={`mt-1 block ${caixas < frete.minimo ? "text-amber-200" : "text-white/70"}`}>
                       📦 Pedido mínimo para essa distância: <b>{frete.minimo} {frete.minimo === 1 ? "caixa" : "caixas"}</b>
-                      {caixas < frete.minimo ? ` (você tem ${caixas}). A equipe confirma no WhatsApp.` : " ✓"}
+                      {caixas < frete.minimo ? ` (você tem ${caixas}). No 1º pedido a gente aceita menos: encaixamos na rota da sua região e a equipe te avisa o dia no WhatsApp.` : " ✓"}
                     </span>
                   )}
                   {frete.fora_do_raio && <span className="mt-1 block text-amber-200">Fora da nossa área de entrega: a equipe confirma no WhatsApp.</span>}
