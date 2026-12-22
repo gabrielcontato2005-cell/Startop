@@ -6,7 +6,7 @@ import { formatarDataHora } from "@/lib/regras/horario";
 import { formatarWhatsapp, linkWhatsapp } from "@/lib/regras/telefone";
 import { exigirEquipe } from "@/lib/sessao";
 import { lerConfigWhatsapp } from "@/lib/whatsapp/processar";
-import { enviarModeloManual, mudarEtapa, mudarRoboConversa, responderManual } from "../acoes";
+import { enviarModeloManual, mudarEtapa, mudarRoboConversa, resolverReclamacao, responderManual } from "../acoes";
 import { AtualizarSozinho } from "../atualizar";
 import { ETAPAS_WHATSAPP } from "../etapas";
 
@@ -23,6 +23,7 @@ type Contato = {
   origem: string;
   robo_ativo: boolean;
   robo_pausado_ate: string | null;
+  reclamacao_aberta: boolean;
   pausado: boolean;
   observacoes: string | null;
   followups_enviados: number;
@@ -40,7 +41,7 @@ export default async function Conversa({ params, searchParams }: PageProps<"/wha
   const sp = await searchParams;
   if (!ehUuid(id)) notFound();
   const c = await consultarUm<Contato>(
-    `select id, whatsapp, nome, nome_perfil, loja, cidade, etapa, origem, robo_ativo, robo_pausado_ate,
+    `select id, whatsapp, nome, nome_perfil, loja, cidade, etapa, origem, robo_ativo, robo_pausado_ate, reclamacao_aberta,
             coalesce(robo_pausado_ate > now(), false) as pausado, observacoes, followups_enviados, anuncio,
             coalesce(ultima_entrada_em > now() - interval '24 hours', false) as janela_aberta
        from whatsapp_contatos where id = $1`,
@@ -74,6 +75,13 @@ export default async function Conversa({ params, searchParams }: PageProps<"/wha
         </div>
         {c.anuncio?.headline && <div className="mt-1 text-white/50">Anúncio: {c.anuncio.headline}</div>}
         {c.observacoes && <div className="mt-2 whitespace-pre-line text-white/70">📝 {c.observacoes}</div>}
+        {c.reclamacao_aberta && (
+          <form action={resolverReclamacao} className="mt-2 flex flex-wrap items-center gap-2 rounded-xl bg-red-500/10 p-2 ring-1 ring-red-400/30">
+            <input type="hidden" name="id" value={c.id} />
+            <span className="text-red-200">⚠️ Reclamação em aberto: sem follow-up até resolver.</span>
+            <button className="rounded-xl px-3 py-1.5 text-sm font-semibold text-red-100 ring-1 ring-red-300/50">Marcar como resolvida</button>
+          </form>
+        )}
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <form action={mudarEtapa} className="flex items-center gap-1">
             <input type="hidden" name="id" value={c.id} />

@@ -135,7 +135,11 @@ export async function enviarPedidoCatalogo(entrada: EntradaPedidoCatalogo): Prom
         d.observacoes,
         cliente.nome_loja.toLowerCase() !== d.loja.toLowerCase() ? `Nome informado no catálogo: ${d.loja}` : "",
         d.tipo === "entrega" && cliente.ja_comprava ? `Endereço informado: ${[d.logradouro, d.numero, d.bairro, d.cidade].filter(Boolean).join(", ")}` : "",
-        calc.abaixo_do_minimo ? `Abaixo do mínimo de ${calc.pedido_minimo} caixas para a distância.` : "",
+        calc.abaixo_do_minimo
+          ? cliente.ja_comprava
+            ? `Abaixo do mínimo de ${calc.pedido_minimo} caixas para a distância.`
+            : `1º pedido abaixo do mínimo de ${calc.pedido_minimo} caixas: aceitar e encaixar no dia de rota da região (avisar o dia ao cliente).`
+          : "",
         cliente.distancia_km == null && d.tipo === "entrega" ? "Taxa de entrega a definir (cliente sem distância no cadastro)." : "",
       ].filter(Boolean);
 

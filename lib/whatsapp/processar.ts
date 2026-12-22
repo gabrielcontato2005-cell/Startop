@@ -19,7 +19,7 @@ export type ConfigWhatsapp = ConfigRobo & {
 export async function lerConfigWhatsapp(): Promise<ConfigWhatsapp> {
   const c = await consultarUm<ConfigWhatsapp>(
     `select robo_ligado, followup_ligado, followup_max, followup_modelos, modelo_formulario, modelo_idioma, pausa_equipe_horas, modelo_ia, instrucoes,
-            degustacao_ligada, degustacao_regras
+            degustacao_ligada, degustacao_regras, emergencial_ligada, emergencial_faixas
        from whatsapp_config where id`,
   );
   return c!;

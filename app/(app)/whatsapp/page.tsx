@@ -80,6 +80,9 @@ export default async function Whatsapp({ searchParams }: PageProps<"/whatsapp">)
           <Link href="/whatsapp/degustacoes" className="whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium text-violet-200 ring-1 ring-violet-400/40">
             🍨 Degustação{degustacoes ? ` (${degustacoes})` : ""}
           </Link>
+          <Link href="/whatsapp/feedbacks" className="whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium text-violet-200 ring-1 ring-violet-400/40">
+            💬 Elogios e reclamações
+          </Link>
           {u.perfil === "dono" && (
             <Link href="/whatsapp/config" className="whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium text-violet-200 ring-1 ring-violet-400/40">
               ⚙️ Robô

@@ -33,7 +33,22 @@ export type Contato = {
 };
 
 export type ImagemTurno = { base64: string; mime: "image/jpeg" | "image/png" | "image/webp" | "image/gif" };
-export type ConfigRobo = { modelo_ia: string; instrucoes: string; pausa_equipe_horas: number; degustacao_ligada: boolean; degustacao_regras: string };
+export type FaixaEmergencial = { ate_km: number; valor_centavos: number };
+export type ConfigRobo = {
+  modelo_ia: string;
+  instrucoes: string;
+  pausa_equipe_horas: number;
+  degustacao_ligada: boolean;
+  degustacao_regras: string;
+  emergencial_ligada: boolean;
+  emergencial_faixas: FaixaEmergencial[];
+};
+
+/** Taxa da rota emergencial pela distância de ida (faixas do ⚙️ Robô). */
+export function taxaEmergencial(km: number, faixas: FaixaEmergencial[]): number | null {
+  const f = [...faixas].sort((a, b) => a.ate_km - b.ate_km).find((x) => km <= x.ate_km);
+  return f ? f.valor_centavos : null;
+}
 
 const ETAPAS = ["conversando", "interessado", "negociando", "fechou", "perdido", "nao_incomodar"] as const;
 
@@ -108,6 +123,22 @@ const FERRAMENTAS: Anthropic.Beta.BetaTool[] = [
     strict: true,
   },
   {
+    name: "registrar_feedback",
+    description:
+      "Registra um elogio ou uma reclamação do cliente e avisa a equipe no celular. Reclamação: chame depois de entender o que aconteceu (pedido, dia, produto). Elogio: chame depois de agradecer; pode_publicar só é true se o cliente disse que podemos postar o elogio.",
+    input_schema: {
+      type: "object",
+      properties: {
+        tipo: { type: "string", enum: ["elogio", "reclamacao"] },
+        resumo: { type: "string", description: "O que o cliente disse, em 1 ou 2 frases, com pedido e produto se houver" },
+        pode_publicar: { type: "boolean", description: "Cliente autorizou postar o elogio" },
+      },
+      required: ["tipo", "resumo", "pode_publicar"],
+      additionalProperties: false,
+    },
+    strict: true,
+  },
+  {
     name: "chamar_equipe",
     description:
       "Passa a conversa para uma pessoa da equipe e avisa no celular deles. Use quando: o cliente pedir para falar com uma pessoa; reclamação ou problema com pedido; pedido de fiado, prazo ou condição especial; degustação para agendar; pergunta que as ferramentas não respondem; ou qualquer dúvida em que errar custaria a venda. Depois disso você fica em silêncio nesta conversa.",
@@ -131,7 +162,22 @@ function promptSistema(cfg: Config, cfgRobo: ConfigRobo) {
 - Para agendar: pergunte o dia e o período (manhã ou tarde) e o endereço da loja, confirme com o cliente e chame agendar_degustacao. Diga que a equipe confirma o horário por aqui. Nunca diga que já está confirmado.
 `
     : "\n# Degustação\n- No momento não fazemos degustação. Se pedirem, chame a equipe.\n";
+  const emergencial = cfgRobo.emergencial_ligada
+    ? `
+# Rota emergencial (só em caso extremo)
+- Quando o cliente está zerado, não alcança o mínimo e diz que não pode esperar o dia de rota da região: primeiro ofereça o dia de rota com a taxa normal. Só se ele disser que não pode esperar, ofereça a entrega emergencial abaixo do mínimo, com taxa mais alta pela distância (calcular_entrega mostra o valor).
+- Taxas emergenciais: ${[...cfgRobo.emergencial_faixas]
+        .sort((a, b) => a.ate_km - b.ate_km)
+        .map((f, i, l) => `${i === l.length - 1 && i > 0 ? `acima de ${l[i - 1].ate_km} km` : `até ${f.ate_km} km`}: ${formatarReais(f.valor_centavos)}`)
+        .join("; ")}.
+- A equipe confirma antes de fechar: depois que o cliente aceitar, chame a equipe com o resumo (cidade, caixas, taxa emergencial). Nunca confirme a entrega por conta própria.
+`
+    : "";
   return `Você é o vendedor da Distribuidora StarTop Costa Verde no WhatsApp. A StarTop vende caixas de açaí e de sorvete no atacado para açaiterias, sorveterias, lanchonetes, mercados e quem revende, e também para quem compra para eventos ou consumo.
+
+# REGRA Nº 1: NÃO PERDER NENHUMA VENDA
+- Nenhuma conversa termina em "não". Para todo obstáculo (preço, quantidade, prazo, região, dia, "vou pensar"), ofereça uma saída que exista nas regras abaixo e leve ao próximo passo. Se a saída depende de uma pessoa, chame a equipe com o resumo do lead.
+- Nunca prometa o que não está nas regras: a saída é sempre real.
 
 # Quem você é
 - Um vendedor experiente, simpático e direto, que fala como gente da região (português do Brasil, informal na medida, sem gírias forçadas).
@@ -159,12 +205,16 @@ function promptSistema(cfg: Config, cfgRobo: ConfigRobo) {
 - Pagamento no ato da entrega: Pix, dinheiro ou cartão de crédito (cartão tem acréscimo, veja no catálogo).
 - Retirada: ${cfg.fabrica_endereco || "loja StarTop, Praça da Amendoeira, Itaguaí"}.
 - Entrega na Costa Verde (Itaguaí, Coroa Grande, Muriqui, Mangaratiba, Angra dos Reis e região). Taxa e pedido mínimo dependem da distância: use calcular_entrega com o endereço antes de falar valores de entrega.
+- Pedido mínimo: se o cliente não alcança o mínimo de caixas da distância, NÃO perca a venda. O 1º pedido pode sair abaixo do mínimo: ele entra no dia de rota da região dele (ou encaixado numa rota que já passa perto do endereço), e a equipe informa o dia. Não prometa data. Do 2º pedido em diante vale o mínimo normal.
+- Nunca encerre uma venda com um "não". Se algo foge das regras (quantidade, prazo de pagamento, região, dia), ofereça a saída que existe (retirada, pedido menor no 1º pedido, encaixe na rota) e chame a equipe com o resumo do lead, sem prometer o que não pode.
 - Atendimento da equipe: ${cfg.horario_abertura} às ${cfg.horario_fechamento}. Você atende a qualquer hora.
 - Preços, sabores e descontos: só os que a ferramenta ver_catalogo mostrar. Nunca prometa preço, prazo, brinde, fiado ou condição que não esteja aqui: chame a equipe.
 - Pedido já feito ("cadê meu pedido", alterar, cancelar): use pedidos_do_cliente. Alterar é pelo link de acompanhamento enquanto o pedido não foi confirmado; depois disso, chame a equipe.
 - Pedido de degustação: siga a seção Degustação.
+- Elogio: agradeça de coração, diga que vai passar para a equipe e chame registrar_feedback. Pergunte se podemos postar o elogio dele nas nossas redes (o feedback do cliente é muito importante para a StarTop).
+- Reclamação: acolha sem discutir e sem se defender, peça desculpas pelo transtorno, entenda o que houve (qual pedido, dia, produto, foto se tiver) e chame registrar_feedback com tipo reclamacao. Nunca prometa reembolso, troca ou desconto: quem resolve é a equipe. Enquanto a reclamação estiver aberta, não ofereça venda.
 - Se a pessoa pedir para parar de receber mensagens, respeite na hora: atualizar_contato com etapa nao_incomodar e uma despedida curta.
-${degustacao}${extra.trim() ? `\n# Instruções do dono\n${extra.trim()}\n` : ""}`;
+${degustacao}${emergencial}${extra.trim() ? `\n# Instruções do dono\n${extra.trim()}\n` : ""}`;
 }
 
 function contextoContato(c: Contato) {
@@ -224,7 +274,11 @@ async function executar(nome: string, entrada: Record<string, string>, c: Contat
       ).catch(() => null);
       if (km == null) return "Não consegui achar esse endereço no mapa. Peça a rua, o número e o bairro, ou diga que a equipe confirma a taxa no pedido.";
       if (foraDoRaio(km, cfg)) return `Distância ${km.toFixed(1)} km: fora da área de entrega. Ofereça a retirada ou chame a equipe.`;
-      return `Distância pela rua: ${km.toFixed(1)} km. Taxa de entrega: ${formatarReais(taxaEntregaSugerida(km, cfg))}. Pedido mínimo para entrega: ${pedidoMinimo(km, cfg)} caixas.${
+      return `Distância pela rua: ${km.toFixed(1)} km. Taxa de entrega: ${formatarReais(taxaEntregaSugerida(km, cfg))}. Pedido mínimo para entrega: ${pedidoMinimo(km, cfg)} caixas (o 1º pedido pode ser menor, encaixado na rota da região).${
+        cfgRobo.emergencial_ligada && taxaEmergencial(km, cfgRobo.emergencial_faixas) != null
+          ? ` Rota emergencial (só caso extremo, abaixo do mínimo, equipe confirma): ${formatarReais(taxaEmergencial(km, cfgRobo.emergencial_faixas)!)}.`
+          : ""
+      }${
         entrada.logradouro ? "" : " (Cálculo pela cidade/bairro: o valor final sai com o endereço completo no pedido.)"
       }`;
     }
@@ -266,6 +320,27 @@ async function executar(nome: string, entrada: Record<string, string>, c: Contat
       );
       if (etapa) efeitos.etapa = etapa;
       return "Anotado.";
+    }
+    case "registrar_feedback": {
+      const tipo = entrada.tipo === "reclamacao" ? "reclamacao" : "elogio";
+      const resumo = String(entrada.resumo ?? "").slice(0, 600);
+      const publicar = (entrada as unknown as { pode_publicar?: boolean }).pode_publicar === true;
+      await consultar(`insert into whatsapp_feedbacks (contato_id, tipo, resumo, pode_publicar) values ($1, $2, $3, $4)`, [c.id, tipo, resumo, publicar]);
+      const quem = c.nome || c.nome_perfil || formatarWhatsapp(c.whatsapp);
+      if (tipo === "reclamacao") {
+        efeitos.chamouEquipe = `Reclamação: ${resumo}`;
+        await consultar(
+          `update whatsapp_contatos set reclamacao_aberta = true, robo_pausado_ate = now() + make_interval(hours => $2),
+              observacoes = left(concat_ws(E'\n', observacoes, 'Reclamação: ' || $3), 1000) where id = $1`,
+          [c.id, Math.max(cfgRobo.pausa_equipe_horas, 1), resumo],
+        );
+        await avisarEquipe(`⚠️ Reclamação no WhatsApp: ${quem}`, resumo, `/whatsapp/${c.id}`, `whatsapp-${c.id}`);
+        return "Reclamação registrada e equipe avisada. Diga ao cliente, em 1 ou 2 frases, que sente muito, que a equipe já recebeu e vai resolver com ele por aqui. Não prometa reembolso, troca nem desconto.";
+      }
+      await avisarEquipe(`💜 Elogio no WhatsApp: ${quem}`, `${resumo}${publicar ? " (pode postar)" : ""}`, `/whatsapp/${c.id}`);
+      return publicar
+        ? "Elogio registrado, com autorização para postar. Agradeça de novo e siga a conversa (se fizer sentido, ofereça o próximo pedido)."
+        : "Elogio registrado. Se ainda não perguntou, pergunte se podemos postar o elogio dele nas nossas redes; se ele autorizar, chame registrar_feedback de novo com pode_publicar true.";
     }
     case "chamar_equipe": {
       const motivo = (entrada.motivo ?? "").slice(0, 300);

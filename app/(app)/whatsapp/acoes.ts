@@ -73,11 +73,12 @@ export async function salvarConfigWhatsapp(dados: FormData) {
   await consultar(
     `update whatsapp_config set robo_ligado = $1, followup_ligado = $2, followup_max = $3, followup_modelos = $4, modelo_formulario = $5,
             modelo_idioma = $6, pausa_equipe_horas = $7, modelo_ia = $8, instrucoes = $9, degustacao_ligada = $10, degustacao_regras = $11,
+            emergencial_ligada = $12, emergencial_faixas = $13::jsonb,
             atualizado_em = now() where id`,
     [
       dados.get("robo_ligado") === "on",
       dados.get("followup_ligado") === "on",
-      n("followup_max", 0, 30, 7),
+      n("followup_max", 0, 365, 365),
       modelos,
       t("modelo_formulario", 100).toLowerCase().replace(/[^a-z0-9_]/g, ""),
       t("modelo_idioma", 10) || "pt_BR",
@@ -86,6 +87,10 @@ export async function salvarConfigWhatsapp(dados: FormData) {
       t("instrucoes", 6000),
       dados.get("degustacao_ligada") === "on",
       t("degustacao_regras", 2000),
+      dados.get("emergencial_ligada") === "on",
+      JSON.stringify(
+        [20, 50, 90, 99999].map((ate_km, i) => ({ ate_km, valor_centavos: Math.round(n(`emergencial_${i}`, 0, 5000, [60, 100, 150, 200][i]) * 100) })),
+      ),
     ],
   );
   revalidatePath("/whatsapp");
@@ -149,4 +154,15 @@ export async function mudarDegustacao(dados: FormData) {
     ).catch((e) => console.error("degustação confirmação", e));
   }
   revalidatePath("/whatsapp/degustacoes");
+}
+
+/** A equipe resolveu a reclamação: o contato volta para o follow-up. */
+export async function resolverReclamacao(dados: FormData) {
+  await exigirEquipe();
+  const id = String(dados.get("id") ?? "");
+  if (!ehUuid(id)) return;
+  await consultar(`update whatsapp_contatos set reclamacao_aberta = false where id = $1`, [id]);
+  await consultar(`update whatsapp_feedbacks set resolvido_em = now() where contato_id = $1 and tipo = 'reclamacao' and resolvido_em is null`, [id]);
+  revalidatePath(`/whatsapp/${id}`);
+  revalidatePath("/whatsapp/feedbacks");
 }
