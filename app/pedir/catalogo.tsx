@@ -451,9 +451,18 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
               {aviso && <p className="col-span-6 text-sm text-white/60">{aviso}</p>}
               {frete === "calculando" && <p className="col-span-6 text-sm text-white/60">Calculando a distância pelo mapa…</p>}
               {frete && frete !== "calculando" && (
-                <p className="col-span-6 rounded-xl bg-white/[0.04] p-3 text-sm ring-1 ring-white/10">
-                  🚚 <b>{String(frete.km).replace(".", ",")} km</b> da loja até você
-                  {frete.taxa_centavos > 0 ? <> · entrega <b>{formatarReais(frete.taxa_centavos)}</b></> : null}
+                <div className="col-span-6 rounded-2xl bg-white/[0.05] p-3 text-sm ring-1 ring-white/15">
+                  <div className="grid grid-cols-2 gap-2 text-center">
+                    <div className="rounded-xl bg-black/20 px-2 py-2">
+                      <span className="block text-xs text-white/55">📍 Distância</span>
+                      <b className="text-xl">{String(frete.km).replace(".", ",")} km</b>
+                    </div>
+                    <div className="rounded-xl bg-black/20 px-2 py-2">
+                      <span className="block text-xs text-white/55">🚚 Entrega</span>
+                      <b className="text-xl text-amarelo">{frete.taxa_centavos > 0 ? formatarReais(frete.taxa_centavos) : "grátis"}</b>
+                    </div>
+                  </div>
+                  <span className="mt-2 block text-center text-xs text-white/55">A taxa é pela distância da nossa loja até você.</span>
                   {frete.minimo != null && (
                     <span className={`mt-1 block ${caixas < frete.minimo ? "text-amber-200" : "text-white/70"}`}>
                       📦 Pedido mínimo para essa distância: <b>{frete.minimo} {frete.minimo === 1 ? "caixa" : "caixas"}</b>
@@ -461,7 +470,7 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
                     </span>
                   )}
                   {frete.fora_do_raio && <span className="mt-1 block text-amber-200">Fora da nossa área de entrega: a equipe confirma no WhatsApp.</span>}
-                </p>
+                </div>
               )}
             </div>
           )}
@@ -556,6 +565,27 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
   }
 
   const faixaDesconto = regras[0];
+  // promoção por caixa (ex.: R$ 2 a menos no açaí 10 L a partir de 10 caixas): mostra o preço de verdade de cada linha
+  const regraPromo = regras.find((r) => r.ativa && r.tipo === "valor_por_caixa" && r.tamanho_litros != null);
+  const promo = regraPromo
+    ? (() => {
+        const linhas = new Map<string, { linha: string; de: number; por: number }>();
+        for (const i of itens) {
+          if (Number(i.tamanho_litros) !== Number(regraPromo.tamanho_litros) || !(regraPromo.linha_ids ?? []).includes(i.linha_id)) continue;
+          const de = i.preco_centavos;
+          const atual = linhas.get(i.linha);
+          if (!atual || de < atual.de) linhas.set(i.linha, { linha: i.linha, de, por: de - Math.round(Number(regraPromo.valor)) });
+        }
+        const lista = [...linhas.values()].sort((a, b) => a.por - b.por);
+        return lista.length ? { minimo: regraPromo.qtd_minima, litros: Number(regraPromo.tamanho_litros), linhas: lista } : null;
+      })()
+    : null;
+  const caixasPromo = regraPromo
+    ? escolhidos.reduce((s, e) => {
+        const it = itens.find((i) => i.id === e.produto_id);
+        return it && Number(it.tamanho_litros) === Number(regraPromo.tamanho_litros) && (regraPromo.linha_ids ?? []).includes(it.linha_id) ? s + e.quantidade : s;
+      }, 0)
+    : 0;
 
   return (
     <div>
@@ -569,10 +599,37 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
           <span className="rounded-xl bg-white/[0.06] px-3 py-2 text-white/80 ring-1 ring-white/10">📅 Pedidos com 1 dia de antecedência</span>
           <span className="rounded-xl bg-white/[0.06] px-3 py-2 text-white/80 ring-1 ring-white/10">💵 Pagamento no ato da entrega</span>
         </div>
-        {faixaDesconto && (
-          <p className="mt-3 rounded-xl bg-emerald-400/10 px-3 py-2 text-sm font-semibold text-emerald-200 ring-1 ring-emerald-400/25">
-            🎁 {faixaDesconto.nome}
-          </p>
+        {promo ? (
+          <div className="mt-3 rounded-2xl bg-gradient-to-br from-amarelo/25 to-emerald-400/15 p-4 ring-1 ring-amarelo/50">
+            <p className="text-xs font-extrabold uppercase tracking-wide text-amarelo">🔥 Promoção de atacado</p>
+            <p className="mt-1 text-base font-extrabold leading-snug">
+              A partir de {promo.minimo} caixas de açaí {promo.litros} L, cada caixa sai mais barata:
+            </p>
+            <div className="mt-2 grid gap-2">
+              {promo.linhas.map((l) => (
+                <div key={l.linha} className="flex items-baseline justify-between rounded-xl bg-black/20 px-3 py-2">
+                  <span className="text-sm font-semibold text-white/85">{l.linha}</span>
+                  <span>
+                    <s className="mr-2 text-xs text-white/45">{formatarReais(l.de)}</s>
+                    <b className="text-lg text-amarelo">{formatarReais(l.por)}</b>
+                  </span>
+                </div>
+              ))}
+            </div>
+            <p className="mt-2 text-xs text-white/70">
+              {caixasPromo >= promo.minimo
+                ? "✓ Seu pedido já está com o preço da promoção."
+                : caixasPromo > 0
+                  ? `Você tem ${caixasPromo}. Faltam ${promo.minimo - caixasPromo} para pegar a promoção.`
+                  : "Pode misturar os sabores: vale a soma das caixas."}
+            </p>
+          </div>
+        ) : (
+          faixaDesconto && (
+            <p className="mt-3 rounded-xl bg-emerald-400/10 px-3 py-2 text-sm font-semibold text-emerald-200 ring-1 ring-emerald-400/25">
+              🎁 {faixaDesconto.nome}
+            </p>
+          )
         )}
 
         {editando && (
