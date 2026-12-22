@@ -51,6 +51,18 @@ export async function enviarTexto(para: string, corpo: string): Promise<string |
   return r.messages?.[0]?.id ?? null;
 }
 
+/** Imagem por link público (ex.: tabela de preços), com legenda opcional. Devolve o id da mensagem. */
+export async function enviarImagem(para: string, link: string, legenda?: string): Promise<string | null> {
+  const r = await chamar<Enviada>("messages", {
+    messaging_product: "whatsapp",
+    recipient_type: "individual",
+    to: para,
+    type: "image",
+    image: { link, ...(legenda ? { caption: legenda } : {}) },
+  });
+  return r.messages?.[0]?.id ?? null;
+}
+
 /** Modelo aprovado no Gerenciador do WhatsApp, com as variáveis {{1}}, {{2}}... do corpo. */
 export async function enviarModelo(para: string, nome: string, idioma: string, variaveis: string[]): Promise<string | null> {
   const r = await chamar<Enviada>("messages", {

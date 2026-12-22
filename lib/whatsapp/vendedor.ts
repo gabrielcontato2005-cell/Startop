@@ -19,6 +19,13 @@ export type { MensagemHistorico };
 // Precisa de ANTHROPIC_API_KEY na Vercel. O modelo fica na tela do WhatsApp (whatsapp_config.modelo_ia).
 
 export const SITE = (process.env.SITE_URL || "https://startop-nu.vercel.app").replace(/\/$/, "");
+/** Tabelas de preço em imagem (artes da StarTop em public/catalogo) que o robô manda ao cliente. */
+export const TABELAS = {
+  acai: { link: `${SITE}/catalogo/tabela-acai.png`, legenda: "Tabela de preços do açaí 🍇" },
+  sorvete: { link: `${SITE}/catalogo/tabela-sorvetes.png`, legenda: "Tabela de preços dos sorvetes 🍦" },
+} as const;
+export type Imagem = { link: string; legenda: string };
+
 export const LINK_PEDIDO = `${SITE}/pedir?utm_source=whatsapp&utm_medium=vendedor_ia`;
 
 export type Contato = {
@@ -142,6 +149,18 @@ const FERRAMENTAS: Anthropic.Beta.BetaTool[] = [
     strict: true,
   },
   {
+    name: "enviar_tabela_precos",
+    description:
+      "Manda ao cliente a imagem da tabela de preços (açaí, sorvetes ou as duas). Use logo no início, quando o cliente pedir preço, catálogo ou tabela, junto com o link do catálogo. A imagem vai depois do seu texto: não repita a tabela inteira por escrito. Mande cada tabela uma vez só por conversa, a não ser que o cliente peça de novo.",
+    input_schema: {
+      type: "object",
+      properties: { qual: { type: "string", enum: ["acai", "sorvete", "as_duas"], description: "Qual tabela mandar" } },
+      required: ["qual"],
+      additionalProperties: false,
+    },
+    strict: true,
+  },
+  {
     name: "chamar_equipe",
     description:
       "Passa a conversa para uma pessoa da equipe e avisa no celular deles. Use quando: o cliente pedir para falar com uma pessoa; reclamação ou problema com pedido; pedido de fiado, prazo ou condição especial; degustação para agendar; pergunta que as ferramentas não respondem; ou qualquer dúvida em que errar custaria a venda. Depois disso você fica em silêncio nesta conversa.",
@@ -204,6 +223,7 @@ function promptSistema(cfg: Config, cfgRobo: ConfigRobo) {
 
 # Regras do negócio (não invente nada fora disso)
 - Link de pedido (o único que você manda): ${LINK_PEDIDO}
+- Tabela de preços em imagem: quando o cliente quer saber preço, sabores ou pede o catálogo, use enviar_tabela_precos (açaí, sorvete ou as duas) junto com o link de pedido. Não escreva a tabela inteira no texto.
 - Pedidos com pelo menos 1 dia de antecedência (não tem entrega no mesmo dia).
 - Pagamento no ato da entrega: Pix, dinheiro ou cartão de crédito (cartão tem acréscimo, veja no catálogo).
 - Retirada: ${cfg.fabrica_endereco || "loja StarTop, Praça da Amendoeira, Itaguaí"}.
@@ -243,10 +263,15 @@ function contextoContato(c: Contato, cfg: Config) {
     .join("\n");
 }
 
-type Efeitos = { chamouEquipe: string | null; etapa: string | null };
+type Efeitos = { chamouEquipe: string | null; etapa: string | null; imagens: Imagem[] };
 
 async function executar(nome: string, entrada: Record<string, string>, c: Contato, cfgRobo: ConfigRobo, efeitos: Efeitos): Promise<string> {
   switch (nome) {
+    case "enviar_tabela_precos": {
+      const quais = entrada.qual === "as_duas" ? (["acai", "sorvete"] as const) : entrada.qual === "sorvete" ? (["sorvete"] as const) : (["acai"] as const);
+      for (const q of quais) if (!efeitos.imagens.some((i) => i.link === TABELAS[q].link)) efeitos.imagens.push({ ...TABELAS[q] });
+      return `Imagem enviada logo depois do seu texto: ${quais.map((q) => TABELAS[q].legenda).join(" e ")}. A arte não mostra a Promoção de Verão (R$ 40 no 1º pedido) nem o açaí sabor Leite: se fizer sentido, cite em 1 frase.`;
+    }
     case "ver_catalogo": {
       const [catalogo, regras, cfg, linhas] = await Promise.all([lerCatalogo(true), lerRegras(), lerConfig(), lerLinhas()]);
       const nomeLinha = new Map(linhas.map((l) => [l.id, l.nome]));
@@ -413,7 +438,7 @@ export async function responder(
   opcoes: { imagens?: ImagemTurno[]; tarefa?: string } = {},
 ): Promise<{ texto: string; efeitos: Efeitos }> {
   const cfg = await lerConfig();
-  const efeitos: Efeitos = { chamouEquipe: null, etapa: null };
+  const efeitos: Efeitos = { chamouEquipe: null, etapa: null, imagens: [] };
   const msgs = montarHistorico(historico);
 
   // imagens e a tarefa entram na última mensagem do cliente (só neste turno; o banco guarda "[foto]")

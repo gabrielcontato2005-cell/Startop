@@ -3,7 +3,7 @@ import { consultar, consultarUm } from "@/lib/db";
 import { avisarEquipe } from "@/lib/push";
 import { dividirResposta, lerWebhook, pediuParaParar, type EntradaWhatsapp } from "@/lib/regras/whatsapp";
 import { formatarWhatsapp, normalizarWhatsapp } from "@/lib/regras/telefone";
-import { baixarMidia, enviarTexto, marcarLidaDigitando, whatsappConfigurado } from "./api";
+import { baixarMidia, enviarImagem, enviarTexto, marcarLidaDigitando, whatsappConfigurado } from "./api";
 import { transcreverAudio, transcricaoConfigurada } from "./transcrever";
 import { iaConfigurada, ligarLeadDoFormulario, responder, type ConfigRobo, type Contato, type ImagemTurno, type MensagemHistorico } from "./vendedor";
 
@@ -135,6 +135,22 @@ export async function enviarESalvar(contatoId: string, para: string, texto: stri
   }
 }
 
+/** Manda uma imagem (tabela de preços) e grava como saída do robô. */
+async function enviarImagemESalvar(contatoId: string, para: string, link: string, legenda: string) {
+  let waId: string | null = null;
+  let erro: string | null = null;
+  try {
+    waId = await enviarImagem(para, link, legenda);
+  } catch (e) {
+    erro = (e as Error).message;
+  }
+  await consultar(
+    `insert into whatsapp_mensagens (contato_id, direcao, autor, tipo, texto, wa_id, status, erro, respondida) values ($1, 'saida', 'robo', 'image', $2, $3, $4, $5, true)`,
+    [contatoId, `🖼️ ${legenda}`, waId, waId ? "sent" : "failed", erro],
+  );
+  if (!erro) await consultar(`update whatsapp_contatos set ultima_saida_em = now() where id = $1`, [contatoId]);
+}
+
 type Pendente = { id: string; tipo: string; texto: string | null; midia_id: string | null; wa_id: string; criado_em: string };
 
 async function prepararPendentes(pendentes: Pendente[]): Promise<ImagemTurno[]> {
@@ -233,6 +249,7 @@ export async function processarContato(contatoId: string) {
       // marca antes de mandar: se a Meta falhar, o erro fica na mensagem e não repete a resposta em loop
       await consultar(`update whatsapp_mensagens set respondida = true where id = any($1::uuid[])`, [pendentes.map((p) => p.id)]);
       if (texto) await enviarESalvar(c.id, c.wa_id || c.whatsapp, texto, "robo");
+      for (const img of efeitos.imagens) await enviarImagemESalvar(c.id, c.wa_id || c.whatsapp, img.link, img.legenda);
       await consultar(`update whatsapp_contatos set nao_lidas = 0 where id = $1`, [c.id]);
 
       if (efeitos.etapa) {
