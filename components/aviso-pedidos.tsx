@@ -116,7 +116,7 @@ export default function AvisoPedidos() {
       {som !== null && (
         <button
           onClick={alternarSom}
-          className="fixed bottom-24 right-3 z-40 flex h-11 w-11 items-center justify-center rounded-full bg-black/60 text-lg ring-1 ring-white/15 backdrop-blur lg:bottom-5 lg:right-5"
+          className="fixed bottom-40 right-3 z-40 flex h-11 w-11 items-center justify-center rounded-full bg-black/60 text-lg ring-1 ring-white/15 backdrop-blur lg:bottom-5 lg:right-5"
           aria-label={som ? "Desligar som de pedido novo" : "Ligar som de pedido novo"}
           title={som ? "Som de pedido novo ligado (toque para testar/desligar)" : "Som de pedido novo desligado"}
         >

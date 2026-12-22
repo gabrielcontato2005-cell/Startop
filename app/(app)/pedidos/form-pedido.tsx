@@ -574,6 +574,11 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
             )}
           </Aviso>
         )}
+        {aConfirmar && !bloqueio && (
+          <Botao type="button" estilo="secundario" className="w-full" disabled={enviando} onClick={() => enviar(false)}>
+            Só salvar, sem confirmar ainda
+          </Botao>
+        )}
       </div>
 
       <div className="fixed inset-x-0 bottom-16 z-20 border-t border-white/10 bg-[#140619]/95 lg:bottom-0 lg:left-60 px-4 py-3 backdrop-blur">
@@ -589,11 +594,6 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
             {enviando ? "Salvando…" : bloqueio ?? (aConfirmar ? "Salvar e confirmar" : inicial ? "Salvar pedido" : "Confirmar pedido")}
           </Botao>
         </div>
-        {aConfirmar && !bloqueio && (
-          <button type="button" disabled={enviando} onClick={() => enviar(false)} className="mx-auto mt-1 block py-1 text-sm font-medium text-violet-300 underline disabled:opacity-50">
-            Só salvar, sem confirmar ainda
-          </button>
-        )}
       </div>
     </div>
   );
