@@ -66,7 +66,8 @@ export function MapaRota({ origem, paradas, desenho }: { origem: { lat: number; 
       const enquadrar = () => {
         if (!mapa) return;
         mapa.invalidateSize();
-        if (pontos.length > 1) mapa.fitBounds(L.latLngBounds(pontos), { padding: [36, 36] });
+        // sem animação: o Leaflet ignora um novo enquadramento enquanto anima o zoom, e o mapa ficava longe demais
+        if (pontos.length > 1) mapa.fitBounds(L.latLngBounds(pontos), { padding: [36, 36], animate: false });
         else mapa.setView(pontos[0], 13);
       };
       enquadrar();
