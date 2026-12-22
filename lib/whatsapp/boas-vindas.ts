@@ -12,7 +12,8 @@ import { lerConfigWhatsapp } from "./processar";
 
 /** Minutos de espera depois do formulário antes de o robô chamar. */
 export const ESPERA_BOAS_VINDAS_MIN = 4;
-const JANELA_HORAS = 48;
+// só leads recentes: o atraso de dias atrás vai pela campanha dos leads (quentes, mornos, frios), não por aqui
+const JANELA_HORAS = 2;
 
 export async function chamarLeadsSemMensagem(): Promise<{ enviados: number; erros: string[] }> {
   const resumo = { enviados: 0, erros: [] as string[] };
