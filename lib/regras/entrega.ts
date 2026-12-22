@@ -35,3 +35,23 @@ export function taxaEntregaSugerida(distanciaKm: number | null, cfg: ConfigEntre
   }
   return Math.round(centavos / 100) * 100;
 }
+
+/**
+ * Regra do gabriel (22/12): acima de 100 km, pedido abaixo do mínimo paga R$ 2 por km,
+ * porque a viagem tem que se pagar com poucas caixas. No mínimo ou acima, vale a tabela normal.
+ */
+export const TAXA_LONGE = { a_partir_km: 100, por_km_centavos: 200 } as const;
+
+/** Taxa para pedido abaixo do mínimo em lugar acima de 100 km; null quando a regra não se aplica à distância. */
+export function taxaAbaixoDoMinimo(distanciaKm: number | null, cfg: ConfigEntrega): number | null {
+  if (distanciaKm == null || distanciaKm <= TAXA_LONGE.a_partir_km) return null;
+  const longe = Math.round((distanciaKm * TAXA_LONGE.por_km_centavos) / 100) * 100;
+  return Math.max(longe, taxaEntregaSugerida(distanciaKm, cfg));
+}
+
+/** Taxa do pedido de verdade: considera as caixas (abaixo do mínimo, acima de 100 km, paga por km). */
+export function taxaEntregaDoPedido(distanciaKm: number | null, caixas: number, cfg: ConfigEntrega, minimo = pedidoMinimo(distanciaKm, cfg)): number {
+  const longe = taxaAbaixoDoMinimo(distanciaKm, cfg);
+  if (longe != null && minimo != null && caixas < minimo) return longe;
+  return taxaEntregaSugerida(distanciaKm, cfg);
+}

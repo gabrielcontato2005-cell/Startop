@@ -13,7 +13,7 @@ import { motivoSemEntrega, proximoDiaComEntrega } from "@/lib/regras/funcionamen
 import { formatarData, hojeSP, somarDias } from "@/lib/regras/horario";
 import { avisarEquipe } from "@/lib/push";
 import { distanciaAteCliente } from "@/lib/rota";
-import { foraDoRaio, pedidoMinimo, taxaEntregaSugerida } from "@/lib/regras/entrega";
+import { foraDoRaio, pedidoMinimo, taxaAbaixoDoMinimo, taxaEntregaSugerida } from "@/lib/regras/entrega";
 import { lerOrigem } from "@/lib/regras/lead";
 import { calcularPedido } from "@/lib/regras/pedido";
 import { normalizarWhatsapp } from "@/lib/regras/telefone";
@@ -376,7 +376,14 @@ function lojaDe(cfg: { fabrica_endereco: string; fabrica_cep: string | null; fab
   return { endereco: cfg.fabrica_endereco, cep: cfg.fabrica_cep, lat: cfg.fabrica_lat, lng: cfg.fabrica_lng };
 }
 
-export type ResultadoEntrega = { km: number; taxa_centavos: number; minimo: number | null; fora_do_raio: boolean } | null;
+export type ResultadoEntrega = {
+  km: number;
+  taxa_centavos: number;
+  /** taxa se o pedido ficar abaixo do mínimo (acima de 100 km); null = mesma taxa */
+  taxa_abaixo_centavos: number | null;
+  minimo: number | null;
+  fora_do_raio: boolean;
+} | null;
 
 const EnderecoEntrega = z.object({
   cep: z.string().max(12).default(""),
@@ -394,7 +401,7 @@ export async function calcularEntrega(endereco: z.input<typeof EnderecoEntrega>)
   const cfg = await lerConfig();
   const km = await distanciaAteCliente(lojaDe(cfg), v.data);
   if (km == null) return null;
-  return { km, taxa_centavos: taxaEntregaSugerida(km, cfg), minimo: pedidoMinimo(km, cfg), fora_do_raio: foraDoRaio(km, cfg) };
+  return { km, taxa_centavos: taxaEntregaSugerida(km, cfg), taxa_abaixo_centavos: taxaAbaixoDoMinimo(km, cfg), minimo: pedidoMinimo(km, cfg), fora_do_raio: foraDoRaio(km, cfg) };
 }
 
 function semEntrega(data: string) {
