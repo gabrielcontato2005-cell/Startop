@@ -513,12 +513,13 @@ export function custoIa(modelo: string, u: { input_tokens: number; output_tokens
   return (u.input_tokens * ent + u.output_tokens * sai + (u.cache_read_input_tokens ?? 0) * ler + (u.cache_creation_input_tokens ?? 0) * gravar) / 1e6;
 }
 
-/** Soma o gasto no banco e apita no celular quando restar ~US$ 1 e quando o saldo acabar. */
+/** Soma o gasto no banco e apita no celular quando restar ~US$ 3, ~US$ 1 e quando o saldo acabar. */
 async function registrarGastoIa(modelo: string, usage: Parameters<typeof custoIa>[1]) {
+  const custo = custoIa(modelo, usage);
   const s = await consultarUm<{ saldo: number; gasto: number; pouco: boolean; acabou: boolean }>(
     `update whatsapp_config set ia_gasto_usd = ia_gasto_usd + $1 where id
      returning ia_saldo_usd::float8 saldo, ia_gasto_usd::float8 gasto, ia_aviso_pouco pouco, ia_aviso_acabou acabou`,
-    [custoIa(modelo, usage)],
+    [custo],
   );
   if (!s || s.saldo <= 0) return;
   const resta = s.saldo - s.gasto;
@@ -530,7 +531,15 @@ async function registrarGastoIa(modelo: string, usage: Parameters<typeof custoIa
       "/whatsapp/config",
       "saldo-ia",
     );
-  } else if (resta <= Math.min(1, s.saldo * 0.2) && !s.pouco) {
+  } else if (resta > 0 && resta <= 1 && resta + custo > 1) {
+    // 2º aviso: cruzou US$ 1 nesta resposta (sem coluna nova: só apita na passagem)
+    await avisarEquipe(
+      "🟠 Saldo da IA do WhatsApp quase no fim",
+      `Restam cerca de US$ ${resta.toFixed(2)} (umas ${Math.floor(resta / 0.04)} respostas). Ponha saldo na Anthropic.`,
+      "/whatsapp/config",
+      "saldo-ia",
+    );
+  } else if (resta <= Math.min(3, s.saldo * 0.5) && !s.pouco) {
     await consultar(`update whatsapp_config set ia_aviso_pouco = true where id`);
     await avisarEquipe(
       "🟡 Saldo da IA do WhatsApp acabando",

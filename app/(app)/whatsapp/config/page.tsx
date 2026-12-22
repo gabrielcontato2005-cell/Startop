@@ -19,11 +19,11 @@ const VARIAVEIS: { nome: string; para: string; obrigatoria: boolean }[] = [
 
 const MODELOS_SUGERIDOS = [
   {
-    nome: "boas_vindas_formulario",
-    texto: "Oi, {{1}}! Aqui é da StarTop Açaí Costa Verde 💜 Vi que você preencheu nosso formulário de lojistas. Posso te mandar os sabores e como funciona a entrega na sua região?",
+    nome: "boas_vindas_verao",
+    texto: "Oi {{1}}, tudo bem? Aqui é da StarTop Açaí Costa Verde 💜 Vi que você se interessou pelas caixas de açaí e sorvete para a sua loja. Neste verão, o 1º pedido com entrega e 30 caixas ou mais ganha R$ 40 de desconto, além da promoção do açaí a partir de 10 caixas. Quer que eu te mande o catálogo?",
   },
   { nome: "retomar_conversa_1", texto: "Oi, {{1}}! Passando para saber se ficou alguma dúvida sobre as caixas de açaí e sorvete da StarTop. Posso te ajudar a montar o primeiro pedido?" },
-  { nome: "retomar_conversa_2", texto: "{{1}}, quer que eu te mande os sabores de açaí e sorvete que mais saem nas lojas da Costa Verde? É só responder esta mensagem 🙂" },
+  { nome: "retomar_conversa_2", texto: "Oi, {{1}}! Quer que eu te mande os sabores de açaí e sorvete que mais saem nas lojas da Costa Verde? É só responder esta mensagem 🙂" },
   { nome: "retomar_conversa_3", texto: "Oi, {{1}}! Lembrando que na StarTop o pedido é feito pelo celular, com 1 dia de antecedência, e você paga só na entrega. Posso te ajudar a fazer o seu?" },
 ];
 
