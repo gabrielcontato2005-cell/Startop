@@ -84,6 +84,30 @@ export default async function ConfigRobo({ searchParams }: PageProps<"/whatsapp/
             <AreaTexto rotulo="Quando e onde a equipe faz degustação" name="degustacao_regras" rows={3} defaultValue={cfg.degustacao_regras} />
           </Cartao>
         </Secao>
+        <Secao titulo="Saldo da IA (Anthropic)">
+          <Cartao className="space-y-3">
+            <p className="text-sm">
+              Gasto estimado: <b>US$ {cfg.ia_gasto_usd.toFixed(2)}</b> de US$ {cfg.ia_saldo_usd.toFixed(2)}
+              {cfg.ia_saldo_usd > 0 && <> · restam cerca de <b>US$ {Math.max(0, cfg.ia_saldo_usd - cfg.ia_gasto_usd).toFixed(2)}</b></>}
+            </p>
+            <p className="text-sm text-white/50">Apita no celular quando restar cerca de US$ 1 e quando acabar. É estimativa pelo preço de tabela; o valor exato fica na conta da Anthropic.</p>
+            <Campo rotulo="Saldo colocado (US$)" name="ia_saldo_usd" type="number" step="0.01" min={0} defaultValue={cfg.ia_saldo_usd} />
+            <label className="flex items-center gap-3">
+              <input type="checkbox" name="ia_zerar" className="h-5 w-5" />
+              <span className="text-sm">Zerar o gasto (coloquei saldo novo)</span>
+            </label>
+          </Cartao>
+        </Secao>
+        <Secao titulo="Número da Meta">
+          <Cartao>
+            <Campo
+              rotulo="Id do número (Phone Number ID). Vazio = o da Vercel"
+              name="phone_number_id"
+              inputMode="numeric"
+              defaultValue={cfg.phone_number_id ?? ""}
+            />
+          </Cartao>
+        </Secao>
         <Secao titulo="Rota emergencial">
           <Cartao className="space-y-3">
             <label className="flex items-center gap-3">

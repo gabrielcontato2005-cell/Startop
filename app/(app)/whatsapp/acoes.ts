@@ -73,7 +73,10 @@ export async function salvarConfigWhatsapp(dados: FormData) {
   await consultar(
     `update whatsapp_config set robo_ligado = $1, followup_ligado = $2, followup_max = $3, followup_modelos = $4, modelo_formulario = $5,
             modelo_idioma = $6, pausa_equipe_horas = $7, modelo_ia = $8, instrucoes = $9, degustacao_ligada = $10, degustacao_regras = $11,
-            emergencial_ligada = $12, emergencial_faixas = $13::jsonb,
+            emergencial_ligada = $12, emergencial_faixas = $13::jsonb, phone_number_id = nullif($14, ''),
+            ia_saldo_usd = $15, ia_gasto_usd = case when $16 then 0 else ia_gasto_usd end,
+            ia_aviso_pouco = case when $16 or $15 <> ia_saldo_usd then false else ia_aviso_pouco end,
+            ia_aviso_acabou = case when $16 or $15 <> ia_saldo_usd then false else ia_aviso_acabou end,
             atualizado_em = now() where id`,
     [
       dados.get("robo_ligado") === "on",
@@ -91,6 +94,12 @@ export async function salvarConfigWhatsapp(dados: FormData) {
       JSON.stringify(
         [20, 50, 90, 99999].map((ate_km, i) => ({ ate_km, valor_centavos: Math.round(n(`emergencial_${i}`, 0, 5000, [60, 100, 150, 200][i]) * 100) })),
       ),
+      t("phone_number_id", 40).replace(/\D/g, ""),
+      (() => {
+        const v = Number(String(dados.get("ia_saldo_usd") ?? "").replace(",", "."));
+        return Number.isFinite(v) ? Math.min(100000, Math.max(0, Math.round(v * 100) / 100)) : 5;
+      })(),
+      dados.get("ia_zerar") === "on",
     ],
   );
   revalidatePath("/whatsapp");

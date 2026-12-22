@@ -10,6 +10,9 @@ import { iaConfigurada, ligarLeadDoFormulario, responder, type ConfigRobo, type 
 export type ConfigWhatsapp = ConfigRobo & {
   robo_ligado: boolean;
   followup_ligado: boolean;
+  phone_number_id: string | null;
+  ia_saldo_usd: number;
+  ia_gasto_usd: number;
   followup_max: number;
   followup_modelos: string;
   modelo_formulario: string;
@@ -19,7 +22,8 @@ export type ConfigWhatsapp = ConfigRobo & {
 export async function lerConfigWhatsapp(): Promise<ConfigWhatsapp> {
   const c = await consultarUm<ConfigWhatsapp>(
     `select robo_ligado, followup_ligado, followup_max, followup_modelos, modelo_formulario, modelo_idioma, pausa_equipe_horas, modelo_ia, instrucoes,
-            degustacao_ligada, degustacao_regras, emergencial_ligada, emergencial_faixas
+            degustacao_ligada, degustacao_regras, emergencial_ligada, emergencial_faixas,
+            phone_number_id, ia_saldo_usd::float8, ia_gasto_usd::float8
        from whatsapp_config where id`,
   );
   return c!;

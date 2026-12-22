@@ -424,6 +424,8 @@ export async function responder(
       messages: msgs,
     });
 
+    await registrarGastoIa(r.model, r.usage).catch((e) => console.error("gasto ia", e));
+
     if (r.stop_reason === "refusal") {
       await executar("chamar_equipe", { motivo: "A IA não conseguiu responder esta conversa." }, c, cfgRobo, efeitos);
       return { texto: "Vou chamar alguém da equipe para te responder aqui, só um instante 🙏", efeitos };
@@ -453,6 +455,47 @@ export async function responder(
     msgs.push({ role: "user", content: resultados });
   }
   return { texto: "", efeitos };
+}
+
+// US$ por milhão de tokens: entrada, saída, leitura de cache, escrita de cache (5 min = 1,25x a entrada)
+const PRECOS: Record<string, [number, number, number, number]> = {
+  "claude-opus-5-5": [4, 20, 0.2, 5],
+  "claude-sonnet-5-5": [2, 10, 0.1, 2.5],
+  "claude-haiku-5-5": [0.1, 0.5, 0.01, 0.125],
+};
+
+/** Custo estimado de uma chamada, em dólares (preço de tabela; o real vem na conta da Anthropic). */
+export function custoIa(modelo: string, u: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null }) {
+  const [ent, sai, ler, gravar] = PRECOS[modelo] ?? PRECOS["claude-opus-5-5"];
+  return (u.input_tokens * ent + u.output_tokens * sai + (u.cache_read_input_tokens ?? 0) * ler + (u.cache_creation_input_tokens ?? 0) * gravar) / 1e6;
+}
+
+/** Soma o gasto no banco e apita no celular quando restar ~US$ 1 e quando o saldo acabar. */
+async function registrarGastoIa(modelo: string, usage: Parameters<typeof custoIa>[1]) {
+  const s = await consultarUm<{ saldo: number; gasto: number; pouco: boolean; acabou: boolean }>(
+    `update whatsapp_config set ia_gasto_usd = ia_gasto_usd + $1 where id
+     returning ia_saldo_usd::float8 saldo, ia_gasto_usd::float8 gasto, ia_aviso_pouco pouco, ia_aviso_acabou acabou`,
+    [custoIa(modelo, usage)],
+  );
+  if (!s || s.saldo <= 0) return;
+  const resta = s.saldo - s.gasto;
+  if (resta <= 0 && !s.acabou) {
+    await consultar(`update whatsapp_config set ia_aviso_acabou = true, ia_aviso_pouco = true where id`);
+    await avisarEquipe(
+      "🔴 Saldo da IA do WhatsApp acabou",
+      `Gasto estimado US$ ${s.gasto.toFixed(2)} de US$ ${s.saldo.toFixed(2)}. Ponha saldo na Anthropic, senão o robô para de responder.`,
+      "/whatsapp/config",
+      "saldo-ia",
+    );
+  } else if (resta <= Math.min(1, s.saldo * 0.2) && !s.pouco) {
+    await consultar(`update whatsapp_config set ia_aviso_pouco = true where id`);
+    await avisarEquipe(
+      "🟡 Saldo da IA do WhatsApp acabando",
+      `Restam cerca de US$ ${resta.toFixed(2)} de US$ ${s.saldo.toFixed(2)}.`,
+      "/whatsapp/config",
+      "saldo-ia",
+    );
+  }
 }
 
 /** Lead do formulário /atacado com o mesmo WhatsApp: liga ao contato e copia nome e cidade. */
