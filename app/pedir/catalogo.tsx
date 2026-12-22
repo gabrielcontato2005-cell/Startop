@@ -502,7 +502,7 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
               aria-label="Outro dia"
             />
           </div>
-          <p className={`-mt-3 mb-5 text-xs ${avisoDia ? "text-amber-200" : "text-white/45"}`}>{avisoDia || "Não entregamos às segundas nem em 24, 25 e 31/12 e 1º/01."}</p>
+          <p className={`-mt-3 mb-5 text-xs ${avisoDia ? "text-amber-200" : "text-white/45"}`}>{avisoDia || "Não entregamos às segundas, nos feriados nem em 24 e 31/12."}</p>
 
           <h2 className="mb-1 text-sm font-bold text-white/80">Pagamento</h2>
           <p className="mb-2 text-xs text-white/55">💵 Pagamento no ato da {entrega ? "entrega" : "retirada"}. Escolha como vai pagar:</p>
