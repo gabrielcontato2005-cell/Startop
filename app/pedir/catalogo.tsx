@@ -10,6 +10,8 @@ import { formatarData, somarDias } from "@/lib/regras/horario";
 import { CAMPOS_ORIGEM } from "@/lib/regras/lead";
 import { calcularDescontos, type RegraDesconto } from "@/lib/regras/pedido";
 import CalculadoraLucro from "./calculadora-lucro";
+import Carrossel from "./carrossel";
+import { CHEFE_DE_ROTAS, HORARIO_EQUIPE, RESPONSAVEL_VENDAS } from "@/lib/contatos-equipe";
 import { descontoPrimeiroPedido, PRIMEIRO_PEDIDO } from "@/lib/regras/primeiro-pedido";
 import { linkWhatsapp } from "@/lib/regras/telefone";
 import InstalarApp from "@/components/instalar-app";
@@ -604,7 +606,6 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
     );
   }
 
-  const faixaDesconto = regras[0];
   // promoção por caixa (ex.: R$ 2 a menos no açaí 10 L a partir de 10 caixas): mostra o preço de verdade de cada linha
   const regraPromo = regras.find((r) => r.ativa && r.tipo === "valor_por_caixa" && r.tamanho_litros != null);
   const promo = regraPromo
@@ -631,83 +632,107 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
     <div>
       {cabecalho}
       <main className="mx-auto max-w-2xl px-4 pb-36 pt-4">
-        <h1 className="text-[1.65rem] font-extrabold leading-tight">
-          Faça seu pedido <span className="text-amarelo">em 1 minuto</span>
-        </h1>
-        <p className="mt-1 text-sm text-white/65">Escolha os sabores, toque em pedir e acompanhe a entrega por aqui.</p>
-        <div className="mt-3 grid grid-cols-2 gap-2 text-xs font-semibold">
-          <span className="rounded-xl bg-white/[0.06] px-3 py-2 text-white/80 ring-1 ring-white/10">📅 Pedidos com 1 dia de antecedência</span>
-          <span className="rounded-xl bg-white/[0.06] px-3 py-2 text-white/80 ring-1 ring-white/10">💵 Pagamento no ato da entrega</span>
-        </div>
-        {promo ? (
-          <div className="mt-3 rounded-2xl bg-gradient-to-br from-amarelo/25 to-emerald-400/15 p-4 ring-1 ring-amarelo/50">
-            <p className="text-xs font-extrabold uppercase tracking-wide text-amarelo">🔥 Promoção de atacado · açaí</p>
-            <p className="mt-1 text-lg font-extrabold leading-snug">
-              Leve {promo.minimo} caixas de açaí ou mais e pague {formatarReais(promo.linhas[0].de - promo.linhas[0].por)} a menos em cada caixa
-            </p>
-            <ul className="mt-2 space-y-1 text-sm text-white/85">
-              <li>✅ Vale para a caixa de açaí de <b>{promo.litros} litros</b> (a de 5 litros não entra).</li>
-              <li>✅ Pode <b>misturar os sabores</b>: contamos a soma das caixas.</li>
-              <li>✅ O desconto entra <b>sozinho</b> no total, não precisa pedir.</li>
-            </ul>
-            <div className="mt-3 grid gap-2">
-              {promo.linhas.map((l) => (
-                <div key={l.linha} className="rounded-xl bg-black/25 px-3 py-2">
-                  <div className="text-sm font-bold text-white">{l.linha} {promo.litros} L</div>
-                  <div className="mt-1 grid grid-cols-2 gap-2 text-xs">
-                    <span className="text-white/60">
-                      Menos de {promo.minimo} caixas
-                      <b className="block text-base text-white/70">{formatarReais(l.de)} cada</b>
-                    </span>
-                    <span className="text-amarelo">
-                      {promo.minimo} caixas ou mais
-                      <b className="block text-lg">{formatarReais(l.por)} cada</b>
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <p className="mt-2 text-xs text-white/70">
-              Exemplo: {promo.minimo} caixas de {promo.linhas[0].linha} saem {formatarReais(promo.linhas[0].por * promo.minimo)} em vez de{" "}
-              {formatarReais(promo.linhas[0].de * promo.minimo)}. Você economiza {formatarReais((promo.linhas[0].de - promo.linhas[0].por) * promo.minimo)}.
-            </p>
-            <div className="mt-3">
-              <div className="h-2.5 overflow-hidden rounded-full bg-black/30">
-                <div className="h-full rounded-full bg-amarelo transition-all" style={{ width: `${Math.min(100, (caixasPromo / promo.minimo) * 100)}%` }} />
-              </div>
-              <p className={`mt-1 text-sm font-bold ${caixasPromo >= promo.minimo ? "text-emerald-300" : "text-white/85"}`}>
-                {caixasPromo >= promo.minimo
-                  ? `✓ Você já tem ${caixasPromo} caixas de açaí ${promo.litros} L: o desconto já está no seu pedido.`
-                  : caixasPromo > 0
-                    ? `Você tem ${caixasPromo} de ${promo.minimo} caixas. Falta${promo.minimo - caixasPromo === 1 ? "" : "m"} ${promo.minimo - caixasPromo} para ganhar o desconto.`
-                    : `Seu pedido: 0 de ${promo.minimo} caixas de açaí ${promo.litros} L.`}
-              </p>
-            </div>
+        {/* topo: marca + chamada */}
+        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#5a1650] via-[#3d0b36] to-[#24061f] p-4 ring-1 ring-amarelo/30">
+          <div className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-amarelo/20 blur-3xl" />
+          <div className="relative flex items-center gap-3">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/pedir/logo-circulo.jpg" alt="StarTop Açaí" className="h-20 w-20 shrink-0 rounded-full shadow-lg shadow-black/40" />
+            <h1 className="text-[1.45rem] font-extrabold leading-tight">
+              Faça seu pedido de <span className="text-amarelo">açaí e sorvete</span>
+            </h1>
           </div>
-        ) : (
-          faixaDesconto && (
-            <p className="mt-3 rounded-xl bg-emerald-400/10 px-3 py-2 text-sm font-semibold text-emerald-200 ring-1 ring-emerald-400/25">
-              🎁 {faixaDesconto.nome}
-            </p>
-          )
+          <div className="relative mt-3 grid grid-cols-2 gap-2 text-xs font-bold">
+            <span className="flex items-center gap-2 rounded-xl bg-black/30 px-3 py-2 ring-1 ring-white/10"><span className="text-lg">🚚</span> Peça com 1 dia de antecedência</span>
+            <span className="flex items-center gap-2 rounded-xl bg-black/30 px-3 py-2 ring-1 ring-white/10"><span className="text-lg">💵</span> Pague na entrega</span>
+          </div>
+        </div>
+
+        {/* vitrine que passa sozinha */}
+        <div className="mt-3">
+          <Carrossel
+            slides={[
+              <Slide key="verao" foto="/atacado/linha-sorvetes.jpg" etiqueta="☀️ Oferta de Verão · 1º pedido" cor="from-laranja/95">
+                <b className="block text-2xl font-black leading-tight">{formatarReais(PRIMEIRO_PEDIDO.desconto_centavos)} OFF</b>
+                <span className="block text-sm font-semibold">no seu 1º pedido com {PRIMEIRO_PEDIDO.minimo_caixas} caixas ou mais, com entrega</span>
+                <span className="mt-1 block text-xs opacity-80">Soma com a promoção do açaí. Uma vez por loja.</span>
+              </Slide>,
+              ...(promo
+                ? [
+                    <Slide key="acai" foto="/atacado/linha-acai.jpg" etiqueta="🔥 Promoção do açaí" cor="from-[#3d0b36]/95">
+                      <b className="block text-lg font-black leading-tight">
+                        Leve {promo.minimo} caixas de açaí e pague <span className="text-amarelo">{formatarReais(promo.linhas[0].de - promo.linhas[0].por)} a menos</span> em cada
+                      </b>
+                      <span className="mt-1.5 flex flex-wrap gap-1.5 text-[11px]">
+                        {promo.linhas.map((l) => (
+                          <span key={l.linha} className="rounded-lg bg-black/45 px-2 py-1 leading-tight">
+                            {l.linha.replace("Açaí ", "")} <s className="opacity-60">{formatarReais(l.de)}</s> <b className="text-amarelo">{formatarReais(l.por)}</b>
+                          </span>
+                        ))}
+                      </span>
+                      <span className="mt-1 block text-[11px] opacity-80">Caixa de {promo.litros} L · pode misturar sabores</span>
+                    </Slide>,
+                  ]
+                : []),
+              <Slide key="sorvete" foto="/catalogo/sabores/ferrero-rocher.jpg" etiqueta="🍨 Sorvetes premium" cor="from-[#24061f]/95">
+                <b className="block text-xl font-black leading-tight">Ferrero, Ninho Trufado, Kinder, Pistache e muito mais</b>
+                <button type="button" onClick={() => setAba("sorvete")} className="mt-2 rounded-full bg-amarelo px-4 py-1.5 text-sm font-extrabold text-roxo-escuro">Ver sorvetes ›</button>
+              </Slide>,
+              ...(!editando
+                ? [
+                    <Slide key="lucro" foto="/catalogo/sabores/acai-com-ninho.jpg" etiqueta="💰 Para a sua loja" cor="from-emerald-900/95">
+                      <b className="block text-xl font-black leading-tight">Calcule os seus lucros com nossas caixas</b>
+                      <a href="#calculadora" className="mt-2 inline-block rounded-full bg-white px-4 py-1.5 text-sm font-extrabold text-emerald-900">Calcular agora ›</a>
+                    </Slide>,
+                  ]
+                : []),
+            ]}
+          />
+        </div>
+
+        {/* quanto falta para cada promoção */}
+        {(promo || caixas > 0) && (
+          <div className="mt-3 space-y-2 rounded-2xl bg-white/[0.05] p-3 text-xs ring-1 ring-white/10">
+            {promo && (
+              <Progresso
+                rotulo={`Promoção do açaí (${promo.litros} L)`}
+                tem={caixasPromo}
+                meta={promo.minimo}
+                ok="Desconto do açaí garantido ✓"
+              />
+            )}
+            {!editando && (
+              <Progresso rotulo="Oferta de Verão (1º pedido)" tem={caixas} meta={PRIMEIRO_PEDIDO.minimo_caixas} ok="Caixas suficientes: o desconto aparece no fim ✓" />
+            )}
+          </div>
         )}
 
-        <div className="mt-3 rounded-2xl bg-gradient-to-br from-laranja/30 to-amarelo/15 p-4 ring-1 ring-laranja/50">
-          <p className="text-xs font-extrabold uppercase tracking-wide text-amarelo">☀️ Promoção de Verão · só no 1º pedido</p>
-          <p className="mt-1 text-base font-extrabold leading-snug">
-            {formatarReais(PRIMEIRO_PEDIDO.desconto_centavos)} de desconto no 1º pedido com {PRIMEIRO_PEDIDO.minimo_caixas} caixas ou mais
-          </p>
-          <p className="mt-1 text-xs text-white/70">
-            Soma com a promoção do açaí. Vale para entrega, uma vez por loja.{" "}
-            {caixas >= PRIMEIRO_PEDIDO.minimo_caixas
-              ? "✓ Seu pedido já tem as caixas: o desconto aparece no fim, depois do WhatsApp e do endereço."
-              : caixas > 0
-                ? `Você tem ${caixas}. Faltam ${PRIMEIRO_PEDIDO.minimo_caixas - caixas}.`
-                : ""}
-          </p>
-        </div>
-
         {!editando && <CalculadoraLucro itens={itens} />}
+
+        {/* falar com gente da equipe */}
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <a
+            href={linkWhatsapp(RESPONSAVEL_VENDAS.whatsapp, "Olá, Leslie! Vim pelo catálogo da StarTop e quero ajuda de um vendedor.")}
+            target="_blank"
+            rel="noreferrer"
+            className="rounded-2xl bg-white/[0.06] p-3 ring-1 ring-white/10"
+          >
+            <span className="block text-xl">🧑‍💼</span>
+            <b className="block text-sm leading-tight">Consulte um vendedor especialista</b>
+            <span className="mt-0.5 block text-xs text-emerald-300">{RESPONSAVEL_VENDAS.nome} · WhatsApp ›</span>
+          </a>
+          <a
+            href={linkWhatsapp(CHEFE_DE_ROTAS.whatsapp, "Olá, Silvino! Vim pelo catálogo da StarTop e tenho uma dúvida sobre a entrega.")}
+            target="_blank"
+            rel="noreferrer"
+            className="rounded-2xl bg-white/[0.06] p-3 ring-1 ring-white/10"
+          >
+            <span className="block text-xl">🚚</span>
+            <b className="block text-sm leading-tight">Fale com nossos entregadores</b>
+            <span className="mt-0.5 block text-xs text-emerald-300">{CHEFE_DE_ROTAS.nome} · WhatsApp ›</span>
+          </a>
+          <p className="col-span-2 text-center text-[11px] text-white/45">Atendimento {HORARIO_EQUIPE}</p>
+        </div>
 
         {editando && (
           <div className="mt-4 rounded-2xl bg-amarelo/15 p-3 text-sm ring-1 ring-amarelo/40">
@@ -780,7 +805,7 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
               {lista.map((p) => {
                 const q = qtd[p.id] ?? 0;
                 return (
-                  <div key={p.id} className={`overflow-hidden rounded-2xl bg-white/[0.05] ring-1 ${q > 0 ? "ring-2 ring-amarelo" : "ring-white/10"}`}>
+                  <div key={p.id} className={`overflow-hidden rounded-3xl bg-gradient-to-b from-white/[0.09] to-white/[0.03] shadow-lg shadow-black/20 ring-1 ${q > 0 ? "ring-2 ring-amarelo" : "ring-white/10"}`}>
                     <button type="button" onClick={() => setAberto(p)} className="relative block aspect-square w-full bg-black/30" aria-label={`Ver ${p.nome}`}>
                       {p.foto ? (
                         // eslint-disable-next-line @next/next/no-img-element
@@ -808,9 +833,9 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
                       <div className="line-clamp-2 min-h-[2.5rem] text-sm font-bold leading-tight" title={p.nome}>
                         {p.sabor}
                       </div>
-                      <div className="mb-2 text-xs text-white/55">
-                        {p.tamanho_litros ? `Caixa ${p.tamanho_litros} L · ` : ""}
-                        <span className="font-bold text-white/90">{formatarReais(p.preco_centavos)}</span>
+                      <div className="mb-2 leading-tight">
+                        <b className="block text-lg font-black text-amarelo">{formatarReais(p.preco_centavos)}</b>
+                        <span className="text-[11px] text-white/55">{p.tamanho_litros ? `por caixa de ${p.tamanho_litros} L` : "por unidade"}</span>
                       </div>
                       {q === 0 ? (
                         <button onClick={() => mudar(p.id, 1)} className="min-h-10 w-full rounded-xl bg-amarelo text-sm font-extrabold text-roxo-escuro" aria-label={`Adicionar ${p.nome}`}>
@@ -884,6 +909,21 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
         </div>
       )}
 
+      <a
+        href="https://www.instagram.com/distribuidora_startopcostav/"
+        target="_blank"
+        rel="noreferrer"
+        aria-label="Siga a StarTop no Instagram"
+        className={`fixed right-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-[#feda75] via-[#d62976] to-[#4f5bd5] text-white shadow-lg shadow-black/40 ring-2 ring-white/70 transition-all ${escolhidos.length > 0 ? "bottom-[calc(env(safe-area-inset-bottom)+6.5rem)]" : "bottom-[calc(env(safe-area-inset-bottom)+1.25rem)]"}`}
+      >
+        <svg viewBox="0 0 24 24" className="h-7 w-7" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+          <rect x="3" y="3" width="18" height="18" rx="5" />
+          <circle cx="12" cy="12" r="4" />
+          <circle cx="17.5" cy="6.5" r="1" fill="currentColor" />
+        </svg>
+        <span className="absolute -top-2 right-full mr-1 hidden whitespace-nowrap rounded-full bg-black/80 px-2 py-0.5 text-[10px] font-bold sm:block">Siga no Insta</span>
+      </a>
+
       {escolhidos.length > 0 && (
         <div className="fixed inset-x-0 bottom-0 z-20 border-t border-white/10 bg-[#2a0725]/95 p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] backdrop-blur">
           <button
@@ -900,6 +940,35 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+function Slide({ foto, etiqueta, cor, children }: { foto: string; etiqueta: string; cor: string; children: React.ReactNode }) {
+  return (
+    <div className="relative h-52 overflow-hidden rounded-3xl ring-1 ring-white/15">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={foto} alt="" className="absolute inset-0 h-full w-full object-cover" />
+      <div className={`absolute inset-0 bg-gradient-to-r ${cor} via-black/55 to-transparent`} />
+      <div className="relative flex h-full w-[78%] flex-col justify-center p-4 text-white">
+        <span className="mb-1 w-fit rounded-full bg-black/40 px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wide text-amarelo">{etiqueta}</span>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function Progresso({ rotulo, tem, meta, ok }: { rotulo: string; tem: number; meta: number; ok: string }) {
+  const falta = Math.max(0, meta - tem);
+  return (
+    <div>
+      <div className="mb-1 flex justify-between font-bold">
+        <span className="text-white/80">{rotulo}</span>
+        <span className={falta === 0 ? "text-emerald-300" : "text-amarelo"}>{falta === 0 ? ok : `${tem} de ${meta} · faltam ${falta}`}</span>
+      </div>
+      <div className="h-2 overflow-hidden rounded-full bg-black/30">
+        <div className={`h-full rounded-full transition-all ${falta === 0 ? "bg-emerald-400" : "bg-amarelo"}`} style={{ width: `${Math.min(100, (tem / meta) * 100)}%` }} />
+      </div>
     </div>
   );
 }

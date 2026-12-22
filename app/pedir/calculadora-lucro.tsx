@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { formatarReais, lerReais } from "@/lib/regras/dinheiro";
 import type { ItemCatalogo } from "./catalogo";
 
@@ -28,6 +28,12 @@ export default function CalculadoraLucro({ itens }: { itens: ItemCatalogo[] }) {
   }, [itens]);
 
   const [aberto, setAberto] = useState(false);
+  useEffect(() => {
+    const abrir = () => window.location.hash === "#calculadora" && setAberto(true);
+    abrir();
+    window.addEventListener("hashchange", abrir);
+    return () => window.removeEventListener("hashchange", abrir);
+  }, []);
   const [escolha, setEscolha] = useState(caixas[0]?.chave ?? "");
   const [ml, setMl] = useState(300);
   const [precoTexto, setPrecoTexto] = useState("");
@@ -46,7 +52,7 @@ export default function CalculadoraLucro({ itens }: { itens: ItemCatalogo[] }) {
   const porCopo = copos > 0 ? Math.round(lucro / copos) : 0;
 
   return (
-    <section className="mt-3 rounded-2xl bg-gradient-to-br from-emerald-400/20 to-white/[0.04] p-4 ring-1 ring-emerald-400/40">
+    <section id="calculadora" className="mt-3 scroll-mt-40 rounded-2xl bg-gradient-to-br from-emerald-400/20 to-white/[0.04] p-4 ring-1 ring-emerald-400/40">
       <button type="button" onClick={() => setAberto((a) => !a)} className="flex w-full items-center justify-between gap-3 text-left">
         <span>
           <span className="block text-xs font-extrabold uppercase tracking-wide text-emerald-300">💰 Para a sua loja</span>
