@@ -158,6 +158,7 @@ export default async function Trafego({ searchParams }: PageProps<"/trafego">) {
   const sp = await searchParams;
   const periodo: Periodo = PERIODOS.some((p) => p.valor === sp.periodo) ? (sp.periodo as Periodo) : "hoje";
   const forcarExemplo = sp.exemplo === "1";
+  const verAntigas = sp.antigas === "1";
   const ligada = marketingApiAtiva();
   const contas = contasAnuncios();
   const contaSel = contas.find((c) => c.id === sp.conta)?.id ?? "todas";
@@ -193,7 +194,13 @@ export default async function Trafego({ searchParams }: PageProps<"/trafego">) {
         anterior ? leadsEntre(inicioDoDia(anterior.since), inicioDoDia(somarDias(anterior.until, 1))) : Promise.resolve([]),
       ]);
 
-  const ativos = dados.linhas.filter((l) => Number(l.spend ?? 0) > 0 || Number(l.impressions ?? 0) > 0);
+  // Por padrão só as campanhas ligadas (com algum anúncio rodando ou em análise); as antigas, pausadas, ficam atrás do botão.
+  const comGasto = (l: LinhaInsight) => Number(l.spend ?? 0) > 0 || Number(l.impressions ?? 0) > 0;
+  const ligadas = new Set(dados.linhas.filter((l) => STATUS_LIGADO.has(dados.info.get(l.ad_id)?.status ?? "")).map((l) => l.campaign_id));
+  const filtrar = !verAntigas && ligadas.size > 0;
+  const daVez = (l: LinhaInsight) => !filtrar || ligadas.has(l.campaign_id);
+  const antigasOcultas = new Set(dados.linhas.filter((l) => comGasto(l) && !ligadas.has(l.campaign_id)).map((l) => l.campaign_id)).size;
+  const ativos = dados.linhas.filter((l) => comGasto(l) && daVez(l));
   const { porAnuncio, anuncioDoLead } = ligarLeads(leads, ativos);
   const anuncios = ativos.map((l) => montarAnuncio(l, dados.info.get(l.ad_id), porAnuncio.get(l.ad_id)));
   const segmentos = resumirPorSegmento(anuncios);
@@ -201,7 +208,7 @@ export default async function Trafego({ searchParams }: PageProps<"/trafego">) {
     (segmentos.find((s) => s.segmento === sp.seg)?.segmento as Segmento | undefined) ?? segmentos[0]?.segmento ?? "leads";
   const atual = segmentos.find((s) => s.segmento === segAtivo);
 
-  const ativosAntes = linhasAntes.filter((l) => Number(l.spend ?? 0) > 0 || Number(l.impressions ?? 0) > 0);
+  const ativosAntes = linhasAntes.filter((l) => comGasto(l) && daVez(l));
   const ligAntes = ligarLeads(leadsAntes, ativosAntes);
   const anunciosAntes = ativosAntes.map((l) => montarAnuncio(l, undefined, ligAntes.porAnuncio.get(l.ad_id)));
   const antesPorId = new Map(anunciosAntes.map((a) => [a.id, a]));
@@ -232,7 +239,14 @@ export default async function Trafego({ searchParams }: PageProps<"/trafego">) {
     .sort((x, y) => y.a.nota - x.a.nota || y.a.resultados - x.a.resultados)[0];
 
   const href = (mudar: Record<string, string>) => {
-    const q = new URLSearchParams({ periodo, seg: segAtivo, conta: contaSel, ...(forcarExemplo ? { exemplo: "1" } : {}), ...mudar });
+    const q = new URLSearchParams({
+      periodo,
+      seg: segAtivo,
+      conta: contaSel,
+      ...(forcarExemplo ? { exemplo: "1" } : {}),
+      ...(verAntigas ? { antigas: "1" } : {}),
+      ...mudar,
+    });
     return `/trafego?${q}`;
   };
   const contaAtual = contas.find((c) => c.id === contaSel) ?? (contas.length === 1 ? contas[0] : undefined);
@@ -327,6 +341,14 @@ export default async function Trafego({ searchParams }: PageProps<"/trafego">) {
                 <span className="hidden items-center gap-2 rounded-2xl bg-white/5 px-3 py-2 text-sm text-white/80 ring-1 ring-white/10 sm:flex">
                   📅 {textoDatas}
                 </span>
+                {(verAntigas || antigasOcultas > 0) && (
+                  <Link
+                    href={href({ antigas: verAntigas ? "0" : "1" })}
+                    className="whitespace-nowrap rounded-2xl bg-white/5 px-3 py-2 text-xs font-semibold text-white/70 ring-1 ring-white/10 hover:text-white"
+                  >
+                    {verAntigas ? "Só as campanhas ligadas" : `Ver ${antigasOcultas} ${antigasOcultas === 1 ? "campanha antiga" : "campanhas antigas"}`}
+                  </Link>
+                )}
               </div>
             </div>
           </header>
@@ -586,6 +608,9 @@ const MENU = [
   { id: "criativos", nome: "Criativos", icone: "▶" },
   { id: "leads", nome: "Leads", icone: "👥" },
 ];
+
+/** Status de anúncio que contam como campanha ligada (rodando, em análise ou com aviso). */
+const STATUS_LIGADO = new Set(["ACTIVE", "IN_PROCESS", "PENDING_REVIEW", "WITH_ISSUES", "PREAPPROVED", "PENDING_BILLING_INFO"]);
 
 const ORDEM_DECISAO: Record<Veredito["tipo"], number> = { pausar: 0, escalar: 1, trocar: 2, atencao: 3, manter: 4, aprendendo: 5 };
 
