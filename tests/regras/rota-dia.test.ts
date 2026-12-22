@@ -39,6 +39,12 @@ describe("rota do dia", () => {
     expect(horariosDeChegada("23:50", [{ km: 1, minutos: 20 }], [0])).toEqual(["00:10"]);
   });
 
+  it("quem chega antes da hora combinada espera, e a espera empurra as próximas", () => {
+    const trechos = [{ km: 10, minutos: 20 }, { km: 5, minutos: 10 }];
+    expect(horariosDeChegada("08:00", trechos, [30, 10], ["14:00", null])).toEqual(["14:00", "14:40"]);
+    expect(horariosDeChegada("08:00", trechos, [30, 10], ["08:10", null])).toEqual(["08:20", "09:00"]);
+  });
+
   it("divide o link do Google Maps a cada 10 paradas", () => {
     const muitas = Array.from({ length: 23 }, (_, i) => ({ lat: -22.9 - i / 100, lng: -43.8 - i / 100 }));
     const links = linksGoogleMaps(loja, muitas, true);

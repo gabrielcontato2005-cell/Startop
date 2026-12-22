@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { estimarRota, regiaoDoEndereco, rotasParaJuntar } from "@/lib/regras/regioes";
+import { cidadeParaMapa, estimarRota, pontoNaRegiao, regiaoDoEndereco, rotasParaJuntar } from "@/lib/regras/regioes";
 
 const loja = { lat: -22.853, lng: -43.788 };
 const itaguai = { lat: -22.87, lng: -43.77 };
@@ -34,6 +34,20 @@ describe("região do endereço", () => {
     expect(regiaoDoEndereco({ cidade: null, bairro: "Centro" }, angra)).toBe("angra");
     expect(regiaoDoEndereco({ cidade: "Atibaia" }, { lat: -23.11, lng: -46.55 })).toBeNull();
     expect(regiaoDoEndereco({ cidade: null, bairro: null })).toBeNull();
+  });
+});
+
+describe("achar no mapa", () => {
+  it("cidade em branco ou trocada usa a da região; cidade certa fica", () => {
+    expect(cidadeParaMapa(null, "itaguai")).toBe("Itaguaí");
+    expect(cidadeParaMapa("rio de janeiro", "mangaratiba")).toBe("Mangaratiba");
+    expect(cidadeParaMapa("Mangaratiba", "itaguai")).toBe("Mangaratiba");
+    expect(cidadeParaMapa("Rio de Janeiro", "zona_oeste")).toBe("Rio de Janeiro");
+  });
+
+  it("recusa ponto em outra cidade, aceita Mambucaba na rota de Angra", () => {
+    expect(pontoNaRegiao(campoGrande, "angra")).toBe(false);
+    expect(pontoNaRegiao({ lat: -23.025, lng: -44.52 }, "angra")).toBe(true);
   });
 });
 

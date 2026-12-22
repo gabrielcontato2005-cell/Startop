@@ -84,6 +84,21 @@ export function regiaoDoEndereco(e: { cidade?: string | null; bairro?: string | 
   return perto.km <= KM_MAX_DO_CENTRO ? perto.id : null;
 }
 
+/** Cidade para procurar no mapa: cadastro com cidade em branco ou trocada ("RJ", "Rio de Janeiro") usa a da região. */
+export function cidadeParaMapa(cidade: string | null | undefined, regiao: RegiaoRota): string {
+  if (achar(limpar(cidade), CIDADES)) return cidade!;
+  return regiao === "itaguai" || regiao === "mangaratiba" || regiao === "angra" || regiao === "paraty" ? nomeRegiao(regiao) : (cidade ?? "");
+}
+
+/** Mambucaba fica a uns 35 km do centro de Angra: além disso o mapa achou uma rua com o mesmo nome em outra cidade. */
+const KM_MAX_NA_REGIAO = 45;
+
+/** O ponto achado no mapa combina com a região do cadastro? */
+export function pontoNaRegiao(ponto: Ponto, regiao: RegiaoRota): boolean {
+  const centro = REGIOES.find((r) => r.id === regiao)?.centro;
+  return !centro || kmReta(ponto, centro) <= KM_MAX_NA_REGIAO;
+}
+
 export type GrupoRota = { regiao: RegiaoRota; pontos: Ponto[]; minutosParado: number };
 export type Juncao = { regioes: RegiaoRota[]; km: number; kmSeparadas: number; minutos: number };
 

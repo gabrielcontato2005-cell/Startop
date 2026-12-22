@@ -92,13 +92,16 @@ export function trechosEstimados(origem: Ponto, ordem: Ponto[], voltar: boolean)
   return t;
 }
 
-/** Hora prevista de chegada em cada parada ("HH:MM"), saindo às `saida` e ficando `minutosEmCada[i]` minutos na parada i. */
-export function horariosDeChegada(saida: string, trechos: Trecho[], minutosEmCada: number[]): string[] {
+/** Hora prevista de chegada em cada parada ("HH:MM"), saindo às `saida` e ficando `minutosEmCada[i]` minutos na parada i.
+ * `naoAntes[i]` é a hora combinada: quem chega antes espera, e as próximas paradas contam a espera. */
+export function horariosDeChegada(saida: string, trechos: Trecho[], minutosEmCada: number[], naoAntes: (string | null)[] = []): string[] {
   const [h, m] = saida.split(":").map(Number);
   let min = (h || 0) * 60 + (m || 0);
   const r: string[] = [];
   for (let i = 0; i < minutosEmCada.length; i++) {
     min += trechos[i]?.minutos ?? 0;
+    const [hc, mc] = (naoAntes[i] ?? "00:00").split(":").map(Number);
+    min = Math.max(min, hc * 60 + mc);
     const arred = Math.round(min);
     r.push(`${String(Math.floor(arred / 60) % 24).padStart(2, "0")}:${String(arred % 60).padStart(2, "0")}`);
     min += minutosEmCada[i];

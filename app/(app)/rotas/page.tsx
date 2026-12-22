@@ -4,7 +4,7 @@ import { lerConfig, NOME_CLIENTE_SQL, STATUS } from "@/lib/dados";
 import { consultar } from "@/lib/db";
 import { formatarReais } from "@/lib/regras/dinheiro";
 import { formatarData, hojeSP, minutos, somarDias } from "@/lib/regras/horario";
-import { ehRegiao, nomeRegiao, ORDEM_REGIOES, estimarRota, regiaoDoEndereco, REGIOES, rotasParaJuntar, type RegiaoRota } from "@/lib/regras/regioes";
+import { cidadeParaMapa, ehRegiao, nomeRegiao, pontoNaRegiao, ORDEM_REGIOES, estimarRota, regiaoDoEndereco, REGIOES, rotasParaJuntar, type RegiaoRota } from "@/lib/regras/regioes";
 import { horariosDeChegada, linkNavegar, linksGoogleMaps, ordenarParadas, trechosEstimados, type Ponto, type Trecho } from "@/lib/regras/rota-dia";
 import { formatarWhatsapp, linkWhatsapp } from "@/lib/regras/telefone";
 import { localizarEndereco, textoEndereco, trechosPelaRua, type Endereco } from "@/lib/rota";
@@ -48,6 +48,7 @@ type Parada = {
   venda?: boolean;
   pago?: boolean;
   fiado?: boolean;
+  minimo?: number | null;
   forma?: string;
   observacoes?: string | null;
   // degustação
@@ -80,6 +81,7 @@ type PedidoRota = {
   venda: boolean;
   pago: boolean;
   fiado: boolean;
+  minimo: number | null;
   forma_pagamento: string;
   observacoes: string | null;
 };
@@ -108,8 +110,8 @@ async function lerParadas(data: string, tipo: string, dono: boolean): Promise<Pa
           `select p.id, p.numero, p.status, ${NOME_CLIENTE_SQL} as nome, c.whatsapp, c.id as cliente_id, c.logradouro, c.numero as numero_end, c.complemento,
                   c.bairro, c.cidade, c.uf, c.cep, c.lat::float8 as lat, c.lng::float8 as lng, to_char(p.hora_agendada, 'HH24:MI') as hora, p.total_caixas,
                   (select string_agg(i.quantidade || '× ' || vp.nome, ', ' order by vp.linha_ordem, vp.sabor) from itens_pedido i join v_produtos vp on vp.id = i.produto_id where i.pedido_id = p.id) as itens,
-                  greatest(p.total_centavos - coalesce((select sum(valor_centavos) from pagamentos g where g.pedido_id = p.id), 0), 0) as receber,
-                  p.total_centavos as total, p.lucro_centavos as lucro, p.status_pagamento = 'pago' as pago, p.fiado,
+                  greatest(p.total_centavos - p.pago_centavos, 0) as receber,
+                  p.total_centavos as total, p.lucro_centavos as lucro, p.status_pagamento = 'pago' as pago, p.fiado, p.pedido_minimo_usado as minimo,
                   p.status <> 'novo' and not p.a_preco_de_custo as venda,
                   p.forma_pagamento, p.observacoes
              from pedidos p join clientes c on c.id = p.cliente_id
@@ -128,8 +130,11 @@ async function lerParadas(data: string, tipo: string, dono: boolean): Promise<Pa
 
   const paradas: Parada[] = [];
   for (const p of pedidos) {
-    const ponto: Ponto | null = p.lat != null && p.lng != null ? { lat: p.lat, lng: p.lng } : null;
-    const end = { logradouro: p.logradouro ?? "", numero: p.numero_end ?? "", bairro: p.bairro ?? "", cidade: p.cidade ?? "", uf: p.uf ?? "RJ", cep: p.cep ?? "" };
+    const guardado: Ponto | null = p.lat != null && p.lng != null ? { lat: p.lat, lng: p.lng } : null;
+    const regiao = regiaoDoEndereco(p, guardado) ?? "outras";
+    // ponto em outra cidade (rua com o mesmo nome) estragaria a rota: melhor pedir para conferir o endereço
+    const ponto = guardado && pontoNaRegiao(guardado, regiao) ? guardado : null;
+    const end = { logradouro: p.logradouro ?? "", numero: p.numero_end ?? "", bairro: p.bairro ?? "", cidade: cidadeParaMapa(p.cidade, regiao), uf: p.uf ?? "RJ", cep: p.cep ?? "" };
     paradas.push({
       chave: `p-${p.id}`,
       tipo: "entrega",
@@ -140,8 +145,8 @@ async function lerParadas(data: string, tipo: string, dono: boolean): Promise<Pa
       bairro: p.bairro,
       whatsapp: p.whatsapp,
       ponto,
-      regiao: regiaoDoEndereco(p, ponto) ?? "outras",
-      busca: !ponto && (p.logradouro || p.bairro || p.cep) ? { tabela: "clientes", id: p.cliente_id, endereco: end } : null,
+      regiao,
+      busca: !guardado && (p.logradouro || p.bairro || p.cep) ? { tabela: "clientes", id: p.cliente_id, endereco: end } : null,
       feita: p.status === "entregue",
       hora: p.hora,
       numero: p.numero,
@@ -154,12 +159,16 @@ async function lerParadas(data: string, tipo: string, dono: boolean): Promise<Pa
       venda: p.venda,
       pago: p.pago,
       fiado: p.fiado,
+      minimo: p.minimo,
       forma: p.forma_pagamento,
       observacoes: p.observacoes,
     });
   }
   for (const d of degustacoes) {
-    const ponto: Ponto | null = d.lat != null && d.lng != null ? { lat: d.lat, lng: d.lng } : null;
+    const guardado: Ponto | null = d.lat != null && d.lng != null ? { lat: d.lat, lng: d.lng } : null;
+    // na degustação o bairro vem dentro do endereço que o robô anotou
+    const regiao = regiaoDoEndereco({ cidade: d.cidade, bairro: d.endereco }, guardado) ?? "outras";
+    const ponto = guardado && pontoNaRegiao(guardado, regiao) ? guardado : null;
     paradas.push({
       chave: `d-${d.id}`,
       tipo: "degustacao",
@@ -170,9 +179,8 @@ async function lerParadas(data: string, tipo: string, dono: boolean): Promise<Pa
       bairro: null,
       whatsapp: d.whatsapp,
       ponto,
-      // na degustação o bairro vem dentro do endereço que o robô anotou
-      regiao: regiaoDoEndereco({ cidade: d.cidade, bairro: d.endereco }, ponto) ?? "outras",
-      busca: !ponto && (d.endereco || d.cidade) ? { tabela: "degustacoes", id: d.id, endereco: { logradouro: d.endereco ?? "", cidade: d.cidade ?? "", uf: "RJ" } } : null,
+      regiao,
+      busca: !guardado && (d.endereco || d.cidade) ? { tabela: "degustacoes", id: d.id, endereco: { logradouro: d.endereco ?? "", cidade: cidadeParaMapa(d.cidade, regiao), uf: "RJ" } } : null,
       feita: d.status === "feita",
       hora: d.periodo === "manha" ? "manhã" : "tarde",
       periodo: d.periodo,
@@ -195,7 +203,8 @@ async function localizarParadas(paradas: Parada[]): Promise<number> {
         pendentes++;
         continue;
       }
-      const ponto = await localizarEndereco(endereco);
+      const achado = await localizarEndereco(endereco);
+      const ponto = achado && pontoNaRegiao(achado, p.regiao) ? achado : null;
       achados.set(id, ponto);
       if (ponto) await consultar(`update ${tabela} set lat = $2, lng = $3 where id = $1`, [id, ponto.lat, ponto.lng]);
     }
@@ -216,6 +225,9 @@ async function lerAtrasadas(hoje: string) {
     [hoje],
   );
 }
+
+/** Antes desta hora não adianta chegar: hora marcada do pedido, ou o começo da tarde na degustação da tarde. */
+const horaCombinada = (p: Parada) => (p.tipo === "entrega" ? p.hora : p.periodo === "tarde" ? "14:00" : "09:00");
 
 const minutosParados = (paradas: Parada[]) => paradas.reduce((s, p) => s + MINUTOS_POR_PARADA[p.tipo], 0);
 const centroDe = (r: RegiaoRota) => REGIOES.find((x) => x.id === r)?.centro ?? null;
@@ -267,9 +279,9 @@ export default async function Rotas({ searchParams }: PageProps<"/rotas">) {
   const paradas = todas.filter((p) => regioes.includes(p.regiao));
   const buscasPendentes = await localizarParadas(paradas);
   const noMapa = paradas.filter((p) => p.ponto);
-  const semPonto = paradas.filter((p) => !p.ponto);
+  const semPonto = paradas.filter((p) => !p.ponto && !p.feita);
   const abertas = noMapa.filter((p) => !p.feita);
-  const feitas = noMapa.filter((p) => p.feita);
+  const feitas = paradas.filter((p) => p.feita);
 
   // degustação da manhã antes da tarde; pedidos com hora marcada só vão para o começo se não der tempo pelo caminho mais curto
   const fixas = abertas
@@ -299,10 +311,13 @@ export default async function Rotas({ searchParams }: PageProps<"/rotas">) {
   const pontosRota = origem ? [origem, ...ordem.map((p) => p.ponto!), ...(voltar && ordem.length ? [origem] : [])] : [];
   const pelaRua = origem && ordem.length ? await trechosPelaRua(pontosRota) : null;
   const trechos: Trecho[] = pelaRua?.trechos ?? (origem ? trechosEstimados(origem, ordem.map((p) => p.ponto!), voltar) : []);
-  const horarios = horariosDeChegada(saida, trechos, ordem.map((p) => MINUTOS_POR_PARADA[p.tipo]));
+  const horarios = horariosDeChegada(saida, trechos, ordem.map((p) => MINUTOS_POR_PARADA[p.tipo]), ordem.map(horaCombinada));
   const kmTotal = trechos.reduce((s, t) => s + t.km, 0);
   const minDirigindo = trechos.reduce((s, t) => s + t.minutos, 0);
-  const minParado = ordem.reduce((s, p) => s + MINUTOS_POR_PARADA[p.tipo], 0);
+  // da saída até a volta, contando a espera por hora combinada
+  const minTotal = ordem.length
+    ? minutos(horarios.at(-1)!) - minutos(saida) + MINUTOS_POR_PARADA[ordem.at(-1)!.tipo] + trechos.slice(ordem.length).reduce((s, t) => s + t.minutos, 0)
+    : 0;
   const entregas = paradas.filter((p) => p.tipo === "entrega");
   const caixas = entregas.filter((p) => !p.feita).reduce((s, p) => s + (p.caixas ?? 0), 0);
   const porForma = new Map<string, number>();
@@ -314,7 +329,7 @@ export default async function Rotas({ searchParams }: PageProps<"/rotas">) {
   const numeroDe = new Map(ordem.map((p, i) => [p.chave, i + 1]));
   const marcadores: ParadaMapa[] = [
     ...ordem.map((p, i) => ({ lat: p.ponto!.lat, lng: p.ponto!.lng, numero: i + 1, titulo: p.titulo, tipo: p.tipo, feita: false, proxima: i === 0 })),
-    ...feitas.map((p, i) => ({ lat: p.ponto!.lat, lng: p.ponto!.lng, numero: ordem.length + i + 1, titulo: p.titulo, tipo: p.tipo, feita: true, proxima: false })),
+    ...feitas.filter((p) => p.ponto).map((p, i) => ({ lat: p.ponto!.lat, lng: p.ponto!.lng, numero: ordem.length + i + 1, titulo: p.titulo, tipo: p.tipo, feita: true, proxima: false })),
   ];
 
   const q = (mudar: Record<string, string>) => `/rotas?${new URLSearchParams({ data, tipo, saida, ...(voltar ? {} : { voltar: "nao" }), ...(pedidas.length ? { regiao: pedidas.join(",") } : {}), ...mudar })}`;
@@ -340,6 +355,12 @@ export default async function Rotas({ searchParams }: PageProps<"/rotas">) {
   return (
     <Pagina titulo="Rotas do dia" voltar="/mais">
       <Abas itens={dias.map((d) => ({ ...d, href: q({ data: d.valor }) }))} ativo={data} />
+      <form action="/rotas" className="mb-4 flex items-center gap-2 text-sm">
+        <input type="hidden" name="tipo" value={tipo} />
+        <input type="hidden" name="saida" value={saida} />
+        <input type="date" name="data" defaultValue={data} aria-label="Outro dia" className="min-h-10 rounded-xl border border-white/15 bg-white/[0.06] px-3" />
+        <button className="min-h-10 rounded-xl px-3 font-medium text-violet-200 ring-1 ring-violet-400/40">Ver este dia</button>
+      </form>
       <Abas
         itens={[
           { valor: "juntos", rotulo: "🚚 + 🍨 Tudo", href: q({ tipo: "juntos" }) },
@@ -401,9 +422,9 @@ export default async function Rotas({ searchParams }: PageProps<"/rotas">) {
         <>
           <h2 className="mb-2 text-lg font-extrabold">Rota de {regioes.map(nomeRegiao).join(" + ")}</h2>
           <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <Numero rotulo="Paradas" valor={`${ordem.length}${feitas.length ? ` + ${feitas.length} ✓` : ""}`} detalhe={cidades.join(", ") || undefined} destaque />
-            <Numero rotulo={pelaRua ? "Km pela rua" : "Km (estimado)"} valor={km(kmTotal)} detalhe={voltar ? "ida e volta" : "só ida"} />
-            <Numero rotulo="Tempo total" valor={tempo(minDirigindo + minParado)} detalhe={`${tempo(minDirigindo)} dirigindo`} />
+            <Numero rotulo="Paradas" valor={`${ordem.length + semPonto.length}${feitas.length ? ` + ${feitas.length} ✓` : ""}`} detalhe={cidades.join(", ") || undefined} destaque />
+            <Numero rotulo={pelaRua ? "Km pela rua" : "Km (estimado)"} valor={km(kmTotal)} detalhe={semPonto.length ? `sem contar ${semPonto.length} fora do mapa` : voltar ? "ida e volta" : "só ida"} />
+            <Numero rotulo="Tempo total" valor={tempo(minTotal)} detalhe={`${tempo(minDirigindo)} dirigindo`} />
             <Numero rotulo="Caixas a entregar" valor={caixas} detalhe={cobrar ? `${formatarReais(cobrar)} a cobrar` : undefined} />
           </div>
           {porForma.size > 0 && (
@@ -464,6 +485,7 @@ export default async function Rotas({ searchParams }: PageProps<"/rotas">) {
           {semPonto.length > 0 && (
             <section className="mt-5">
               <h2 className="mb-2 text-sm font-bold text-white/80">Sem endereço no mapa ({semPonto.length})</h2>
+                <p className="mb-2 text-sm text-white/55">Não entram na ordem nem no km da rota. Complete rua, número, bairro e cidade no cadastro do cliente.</p>
               <div className="space-y-3">
                 {semPonto.map((p) => (
                   <CartaoParada key={p.chave} p={p} />
@@ -590,6 +612,7 @@ function CartaoParada({ p, numero, chegada, proxima, trecho }: { p: Parada; nume
             ) : (
               <>
                 <Etiqueta cor="bg-white/10 text-white/70">nº {p.numero}</Etiqueta>
+                {p.minimo != null && (p.caixas ?? 0) < p.minimo && <Etiqueta cor="bg-amarelo/15 text-amarelo">abaixo do mínimo ({p.caixas} de {p.minimo})</Etiqueta>}
                 {p.hora && <Etiqueta cor="bg-orange-400/15 text-orange-200">⏰ {p.hora}</Etiqueta>}
               </>
             )}

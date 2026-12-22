@@ -121,7 +121,12 @@ export async function salvarPedido(envio: EnvioPedido): Promise<RespostaPedido> 
   if (calc.fora_do_horario) {
     return { ok: false, erro: `Horário fora do funcionamento (${cfg.horario_abertura} às ${cfg.horario_fechamento}).` };
   }
-  const liberar = dono && envio.liberar_minimo;
+  // o 1º pedido pode sair abaixo do mínimo, encaixado na rota da região: a equipe libera sem o dono
+  const primeiro =
+    envio.liberar_minimo && !dono
+      ? !(await consultarUm(`select 1 from pedidos where cliente_id = $1 and status <> 'cancelado' and id is distinct from $2::uuid limit 1`, [envio.cliente_id, envio.id ?? null]))
+      : false;
+  const liberar = envio.liberar_minimo && (dono || (primeiro && !calc.fora_do_raio));
   if (calc.fora_do_raio && !liberar) return { ok: false, erro: `Cliente fora do raio de entrega (${cfg.raio_max_km} km).` };
   if (calc.abaixo_do_minimo && !liberar) {
     return { ok: false, erro: `Entrega pede no mínimo ${calc.pedido_minimo} caixas (o pedido tem ${calc.total_caixas}).` };
