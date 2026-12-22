@@ -6,9 +6,9 @@ import { lerCatalogo, lerConfig, lerLinhas, lerRegras, type Config } from "@/lib
 import { avisarEquipe } from "@/lib/push";
 import { formatarReais } from "@/lib/regras/dinheiro";
 import { foraDoRaio, pedidoMinimo, taxaEntregaSugerida } from "@/lib/regras/entrega";
-import { diasSemEntrega, equipeTrabalhando, voltaDaEquipe } from "@/lib/regras/equipe";
+import { diasSemEntrega, equipeTrabalhando, pausaAoChamarEquipe, voltaDaEquipe } from "@/lib/regras/equipe";
 import { motivoSemEntrega, proximoDiaComEntrega } from "@/lib/regras/funcionamento";
-import { formatarData, hojeSP, somarDias } from "@/lib/regras/horario";
+import { dataValida, formatarData, hojeSP, somarDias } from "@/lib/regras/horario";
 import { formatarWhatsapp } from "@/lib/regras/telefone";
 import { distanciaAteCliente } from "@/lib/rota";
 import { montarHistorico, type MensagemHistorico } from "@/lib/regras/whatsapp";
@@ -163,7 +163,7 @@ const FERRAMENTAS: Anthropic.Beta.BetaTool[] = [
   {
     name: "chamar_equipe",
     description:
-      "Passa a conversa para uma pessoa da equipe e avisa no celular deles. Use quando: o cliente pedir para falar com uma pessoa; reclamação ou problema com pedido; pedido de fiado, prazo ou condição especial; degustação para agendar; pergunta que as ferramentas não respondem; ou qualquer dúvida em que errar custaria a venda. Depois disso você fica em silêncio nesta conversa.",
+      "Passa a conversa para uma pessoa da equipe e avisa no celular deles. Use quando: o cliente pedir para falar com uma pessoa; reclamação ou problema com pedido; pedido de fiado, prazo ou condição especial; degustação para agendar; pergunta que as ferramentas não respondem; ou qualquer dúvida em que errar custaria a venda. No horário da equipe, depois disso você fica em silêncio nesta conversa; fora do horário, continue atendendo.",
     input_schema: {
       type: "object",
       properties: { motivo: { type: "string", description: "O que a equipe precisa resolver, em uma frase" } },
@@ -250,6 +250,9 @@ function contextoContato(c: Contato, cfg: Config) {
     c.loja ? `Negócio: ${c.loja}` : "",
     c.cidade ? `Cidade: ${c.cidade}` : "",
     `Etapa atual: ${c.etapa}`,
+    c.etapa === "nao_incomodar"
+      ? "Esta pessoa pediu para não receber mensagens e agora escreveu por conta própria. Responda só o que ela perguntou, sem oferecer nada. Se ela voltar a mostrar interesse em comprar, mude a etapa para conversando."
+      : "",
     c.origem === "formulario" ? "Veio do formulário de lojistas do site (já disse que tem interesse em comprar caixas)." : "",
     c.origem === "anuncio" ? "Chegou por um anúncio." : "",
     c.observacoes ? `Anotações: ${c.observacoes}` : "",
@@ -263,7 +266,7 @@ function contextoContato(c: Contato, cfg: Config) {
     .join("\n");
 }
 
-type Efeitos = { chamouEquipe: string | null; etapa: string | null; imagens: Imagem[] };
+type Efeitos = { chamouEquipe: string | null; /** o robô ficou quieto nesta conversa */ pausou: boolean; etapa: string | null; imagens: Imagem[] };
 
 async function executar(nome: string, entrada: Record<string, string>, c: Contato, cfgRobo: ConfigRobo, efeitos: Efeitos): Promise<string> {
   switch (nome) {
@@ -364,9 +367,10 @@ async function executar(nome: string, entrada: Record<string, string>, c: Contat
       const quem = c.nome || c.nome_perfil || formatarWhatsapp(c.whatsapp);
       if (tipo === "reclamacao") {
         efeitos.chamouEquipe = `Reclamação: ${resumo}`;
+        efeitos.pausou = true;
         await consultar(
           `update whatsapp_contatos set reclamacao_aberta = true, robo_pausado_ate = now() + make_interval(hours => $2),
-              observacoes = left(concat_ws(E'\n', observacoes, 'Reclamação: ' || $3), 1000) where id = $1`,
+              observacoes = right(concat_ws(E'\n', observacoes, 'Reclamação: ' || $3), 1000) where id = $1`,
           [c.id, Math.max(cfgRobo.pausa_equipe_horas, 1), resumo],
         );
         await avisarEquipe(`⚠️ Reclamação no WhatsApp: ${quem}`, resumo, `/whatsapp/${c.id}`, `whatsapp-${c.id}`);
@@ -380,21 +384,23 @@ async function executar(nome: string, entrada: Record<string, string>, c: Contat
     case "chamar_equipe": {
       const motivo = (entrada.motivo ?? "").slice(0, 300);
       efeitos.chamouEquipe = motivo;
+      const conf = await lerConfig();
+      const pausa = pausaAoChamarEquipe(conf.horario_abertura, conf.horario_fechamento, cfgRobo.pausa_equipe_horas);
+      efeitos.pausou ||= pausa > 0;
       await consultar(
-        `update whatsapp_contatos set robo_pausado_ate = now() + make_interval(hours => $2),
-            observacoes = left(concat_ws(E'\n', observacoes, 'Equipe chamada: ' || $3), 1000) where id = $1`,
-        [c.id, Math.max(cfgRobo.pausa_equipe_horas, 1), motivo],
+        `update whatsapp_contatos set robo_pausado_ate = case when $2 > 0 then now() + make_interval(mins => $2) else robo_pausado_ate end,
+            observacoes = right(concat_ws(E'\n', observacoes, 'Equipe chamada: ' || $3), 1000) where id = $1`,
+        [c.id, pausa, motivo],
       );
       await avisarEquipe(`🙋 WhatsApp: ${c.nome || c.nome_perfil || formatarWhatsapp(c.whatsapp)}`, motivo, `/whatsapp/${c.id}`, `whatsapp-${c.id}`);
-      const conf = await lerConfig();
-      if (!equipeTrabalhando(conf.horario_abertura, conf.horario_fechamento)) {
-        return `Equipe avisada, mas está fora do horário: volta ${voltaDaEquipe(conf.horario_abertura)}. Diga isso ao cliente em 1 frase e continue ajudando no que puder até lá (tirar dúvidas, montar o pedido pelo link).`;
+      if (!pausa) {
+        return `Equipe avisada, mas está fora do horário: volta ${voltaDaEquipe(conf.horario_abertura)}. Diga isso ao cliente em 1 frase e continue ajudando no que puder até lá (tirar dúvidas, montar o pedido pelo link). Não chame a equipe de novo pelo mesmo motivo.`;
       }
       return "Equipe avisada. Diga ao cliente, em 1 frase, que uma pessoa da equipe vai continuar o atendimento por aqui em breve.";
     }
     case "agendar_degustacao": {
       const amanha = somarDias(hojeSP(), 1);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(entrada.data ?? "") || entrada.data < amanha || entrada.data > somarDias(hojeSP(), 60)) {
+      if (!dataValida(entrada.data) || entrada.data < amanha || entrada.data > somarDias(hojeSP(), 60)) {
         return `Data inválida. A degustação é de amanhã (${formatarData(amanha)}) em diante, em até 60 dias.`;
       }
       const semEquipe = motivoSemEntrega(entrada.data);
@@ -438,7 +444,7 @@ export async function responder(
   opcoes: { imagens?: ImagemTurno[]; tarefa?: string } = {},
 ): Promise<{ texto: string; efeitos: Efeitos }> {
   const cfg = await lerConfig();
-  const efeitos: Efeitos = { chamouEquipe: null, etapa: null, imagens: [] };
+  const efeitos: Efeitos = { chamouEquipe: null, pausou: false, etapa: null, imagens: [] };
   const msgs = montarHistorico(historico);
 
   // imagens e a tarefa entram na última mensagem do cliente (só neste turno; o banco guarda "[foto]")

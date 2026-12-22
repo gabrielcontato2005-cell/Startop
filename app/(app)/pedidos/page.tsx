@@ -3,7 +3,7 @@ import { Abas, BotaoLink, Cartao, Etiqueta, Pagina, Vazio } from "@/components/u
 import { NOME_CLIENTE_SQL, PAGAMENTO, ROTULO_AVANCAR, STATUS, proximoStatus } from "@/lib/dados";
 import { consultar } from "@/lib/db";
 import { formatarReais } from "@/lib/regras/dinheiro";
-import { formatarData, hojeSP, somarDias } from "@/lib/regras/horario";
+import { dataValida, formatarData, hojeSP, somarDias } from "@/lib/regras/horario";
 import { exigirUsuario } from "@/lib/sessao";
 import { BotaoAvancar } from "./botoes-status";
 
@@ -22,7 +22,7 @@ export default async function Pedidos({ searchParams }: PageProps<"/pedidos">) {
   const u = await exigirUsuario();
   const sp = await searchParams;
   const hoje = hojeSP();
-  const data = typeof sp.data === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.data) ? sp.data : hoje;
+  const data = dataValida(sp.data) ? sp.data : hoje;
   const filtro = typeof sp.filtro === "string" && FILTROS.some((f) => f.valor === sp.filtro) ? sp.filtro : "abertos";
   // "a receber" mostra todos os dias; os outros filtros mostram o dia escolhido
   const pedidos = await consultar<{

@@ -18,6 +18,13 @@ export function hojeSP(agora: Date = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: FUSO }).format(agora);
 }
 
+/** Data AAAA-MM-DD que existe no calendário (2026-02-31 e 2026-13-01 não valem). */
+export function dataValida(data: unknown): data is string {
+  if (typeof data !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(data)) return false;
+  const d = new Date(`${data}T12:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === data;
+}
+
 export function somarDias(data: string, dias: number): string {
   const d = new Date(`${data}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + dias);

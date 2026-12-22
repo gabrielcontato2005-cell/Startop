@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Cartao, Pagina, Secao, Vazio } from "@/components/ui";
 import { NOME_CLIENTE_SQL } from "@/lib/dados";
 import { consultar } from "@/lib/db";
-import { formatarData, hojeSP, somarDias } from "@/lib/regras/horario";
+import { dataValida, formatarData, hojeSP, somarDias } from "@/lib/regras/horario";
 import { exigirUsuario } from "@/lib/sessao";
 import { BotaoAvancar } from "../pedidos/botoes-status";
 
@@ -11,7 +11,7 @@ export const metadata = { title: "Separação do dia" };
 export default async function Separacao({ searchParams }: PageProps<"/separacao">) {
   const u = await exigirUsuario();
   const sp = await searchParams;
-  const data = typeof sp.data === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.data) ? sp.data : hojeSP();
+  const data = dataValida(sp.data) ? sp.data : hojeSP();
 
   const [soma, pedidos] = await Promise.all([
     consultar<{ linha: string; produto: string; caixas: number; disponivel_fisico: number }>(

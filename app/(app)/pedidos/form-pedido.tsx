@@ -8,6 +8,7 @@ import type { ClienteResumo, Config, ProdutoCatalogo } from "@/lib/dados";
 import { formatarReais, lerReais } from "@/lib/regras/dinheiro";
 import { motivoSemEntrega, proximoDiaComEntrega } from "@/lib/regras/funcionamento";
 import { formatarData } from "@/lib/regras/horario";
+import { descontoPedidoNaEdicao } from "@/lib/regras/primeiro-pedido";
 import { ORIGEM_VENDA, calcularPedido, precoConsumidor, precoDeCusto, type FormaPagamento, type OrigemVenda, type RegraDesconto, type TipoPedido } from "@/lib/regras/pedido";
 import { formatarWhatsapp } from "@/lib/regras/telefone";
 import { habitosDoCliente, salvarPedido } from "./acoes";
@@ -15,6 +16,7 @@ import { habitosDoCliente, salvarPedido } from "./acoes";
 export type PedidoInicial = {
   id: string;
   numero: number;
+  status: string;
   cliente_id: string;
   tipo: TipoPedido;
   data_agendada: string;
@@ -27,6 +29,8 @@ export type PedidoInicial = {
   comprador_telefone?: string | null;
   origem_venda?: OrigemVenda | null;
   fiado?: boolean;
+  /** desconto no total (1º pedido) que o pedido já tem */
+  desconto_pedido_centavos?: number;
   itens: { produto_id: string; quantidade: number }[];
 };
 
@@ -108,24 +112,31 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
   const consumidor = useMemo(() => (avulso ? precoConsumidor(mapaProdutos) : null), [avulso, mapaProdutos]);
   const especial = aCusto ?? consumidor;
   const precos = especial?.produtos ?? mapaProdutos;
-  const calc = calcularPedido(
-    {
-      itens,
-      tipo,
-      forma_pagamento: forma,
-      distancia_km: cliente?.distancia_km ?? null,
-      pedido_minimo_manual: especial ? especial.pedido_minimo_manual : cliente?.pedido_minimo_manual,
-      taxa_entrega_centavos: taxaDigitada,
-      hora_agendada: hora || null,
-    },
-    precos,
-    // fiado (paga depois) não leva desconto de volume
-    especial?.regras ?? (fiado ? [] : regras),
-    config,
-  );
+  const calcular = (desconto_pedido_centavos: number) =>
+    calcularPedido(
+      {
+        itens,
+        tipo,
+        forma_pagamento: forma,
+        distancia_km: cliente?.distancia_km ?? null,
+        pedido_minimo_manual: especial ? especial.pedido_minimo_manual : cliente?.pedido_minimo_manual,
+        taxa_entrega_centavos: taxaDigitada,
+        hora_agendada: hora || null,
+        desconto_pedido_centavos,
+      },
+      precos,
+      // fiado (paga depois) não leva desconto de volume
+      especial?.regras ?? (fiado ? [] : regras),
+      config,
+    );
+  const semDescontoPedido = calcular(0);
+  const descontoPedido = descontoPedidoNaEdicao(inicial?.desconto_pedido_centavos ?? 0, semDescontoPedido.total_caixas, tipo === "entrega", !especial && fiado);
+  const calc = descontoPedido ? calcular(descontoPedido) : semDescontoPedido;
+  // pedido "a confirmar": ainda não reservou estoque, e salvar também confirma
+  const aConfirmar = inicial?.status === "novo";
 
-  // o que reservar além do que este pedido já tinha (na edição o estoque já está reservado para ele)
-  const jaReservado = useMemo(() => new Map((inicial?.itens ?? []).map((i) => [i.produto_id, i.quantidade])), [inicial]);
+  // o que reservar além do que este pedido já tinha (na edição de pedido confirmado o estoque já está reservado para ele)
+  const jaReservado = useMemo(() => new Map((aConfirmar ? [] : (inicial?.itens ?? [])).map((i) => [i.produto_id, i.quantidade])), [inicial, aConfirmar]);
   const disponivel = (id: string) => (mapaProdutos.get(id)?.disponivel ?? 0) + (jaReservado.get(id) ?? 0);
 
   const mudar = (id: string, delta: number) => {
@@ -509,8 +520,11 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
 
       <Cartao className="mb-4 space-y-1 text-sm tabular-nums">
         <div className="flex justify-between"><span>Produtos</span><span>{formatarReais(calc.subtotal_centavos)}</span></div>
-        {calc.desconto_centavos > 0 && (
-          <div className="flex justify-between text-emerald-400"><span>Desconto de volume</span><span>−{formatarReais(calc.desconto_centavos)}</span></div>
+        {calc.desconto_centavos > calc.desconto_pedido_centavos && (
+          <div className="flex justify-between text-emerald-400"><span>Desconto de volume</span><span>−{formatarReais(calc.desconto_centavos - calc.desconto_pedido_centavos)}</span></div>
+        )}
+        {calc.desconto_pedido_centavos > 0 && (
+          <div className="flex justify-between text-emerald-400"><span>Desconto do 1º pedido</span><span>−{formatarReais(calc.desconto_pedido_centavos)}</span></div>
         )}
         {tipo === "entrega" && <div className="flex justify-between"><span>Entrega</span><span>{formatarReais(calc.taxa_entrega_centavos)}</span></div>}
         {calc.acrescimo_cartao_centavos > 0 && (
@@ -553,7 +567,7 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
                 Vender mesmo sem estoque (fica registrado)
               </label>
             )}
-            {erro.semEstoque && !inicial && (
+            {erro.semEstoque && (!inicial || aConfirmar) && (
               <button type="button" onClick={() => enviar(false)} className="mt-2 block font-semibold underline">
                 Salvar sem reservar estoque (confirma depois)
               </button>
@@ -572,9 +586,14 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
             </div>
           </div>
           <Botao grande estilo="destaque" disabled={!!bloqueio || enviando} onClick={() => enviar(true)} className="shrink-0">
-            {enviando ? "Salvando…" : bloqueio ?? (inicial ? "Salvar pedido" : "Confirmar pedido")}
+            {enviando ? "Salvando…" : bloqueio ?? (aConfirmar ? "Salvar e confirmar" : inicial ? "Salvar pedido" : "Confirmar pedido")}
           </Botao>
         </div>
+        {aConfirmar && !bloqueio && (
+          <button type="button" disabled={enviando} onClick={() => enviar(false)} className="mx-auto mt-1 block py-1 text-sm font-medium text-violet-300 underline disabled:opacity-50">
+            Só salvar, sem confirmar ainda
+          </button>
+        )}
       </div>
     </div>
   );

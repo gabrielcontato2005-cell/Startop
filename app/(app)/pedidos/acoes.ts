@@ -6,6 +6,8 @@ import { consultar, consultarUm, ehEstoqueInsuficiente, emTransacao, mensagemDoB
 import { ehUuid, lerCatalogo, lerConfig, lerRegras } from "@/lib/dados";
 import { lerReais, percentualDe } from "@/lib/regras/dinheiro";
 import { ORIGENS_VENDA, calcularPedido, precoConsumidor, precoDeCusto, type FormaPagamento, type OrigemVenda, type RegraDesconto, type TipoPedido } from "@/lib/regras/pedido";
+import { dataValida } from "@/lib/regras/horario";
+import { descontoPedidoNaEdicao } from "@/lib/regras/primeiro-pedido";
 import { normalizarWhatsapp } from "@/lib/regras/telefone";
 import { exigirEquipe, exigirUsuario } from "@/lib/sessao";
 import { ligarVendaAoLead } from "@/lib/venda-do-lead";
@@ -48,7 +50,7 @@ export async function salvarPedido(envio: EnvioPedido): Promise<RespostaPedido> 
   if (envio.id && !ehUuid(envio.id)) return { ok: false, erro: "Pedido inválido." };
   if (!["entrega", "retirada"].includes(envio.tipo)) return { ok: false, erro: "Escolha entrega ou retirada." };
   if (!["pix", "dinheiro", "cartao_credito"].includes(envio.forma_pagamento)) return { ok: false, erro: "Escolha a forma de pagamento." };
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(envio.data_agendada)) return { ok: false, erro: "Data inválida." };
+  if (!dataValida(envio.data_agendada)) return { ok: false, erro: "Data inválida." };
   if (envio.hora_agendada && !/^\d{2}:\d{2}$/.test(envio.hora_agendada)) return { ok: false, erro: "Horário inválido." };
   if (!Array.isArray(envio.itens) || envio.itens.some((i) => !ehUuid(i.produto_id) || !Number.isInteger(i.quantidade) || i.quantidade < 0 || i.quantidade > 10000)) {
     return { ok: false, erro: "Confira as quantidades." };
@@ -68,9 +70,16 @@ export async function salvarPedido(envio: EnvioPedido): Promise<RespostaPedido> 
     lerConfig(),
   ]);
   if (!cliente) return { ok: false, erro: "Cliente não encontrado." };
-  const fiadoAntes = envio.id ? (await consultarUm<{ fiado: boolean }>(`select fiado from pedidos where id = $1`, [envio.id]))?.fiado : false;
+  // desconto_pedido = o que foi abatido no total (1º pedido), fora o desconto por caixa dos itens
+  const antes = envio.id
+    ? await consultarUm<{ fiado: boolean; desconto_pedido: number }>(
+        `select fiado, desconto_centavos - coalesce((select sum(i.desconto_centavos) from itens_pedido i where i.pedido_id = p.id), 0) as desconto_pedido
+           from pedidos p where id = $1`,
+        [envio.id],
+      )
+    : null;
   // fiado só vale para loja cliente: loja própria e venda avulsa têm preço próprio
-  const fiado = !cliente.loja_propria && !cliente.consumidor_final && (envio.fiado ?? fiadoAntes ?? false);
+  const fiado = !cliente.loja_propria && !cliente.consumidor_final && (envio.fiado ?? antes?.fiado ?? false);
 
   if (cliente.loja_propria && !dono) return { ok: false, erro: "Pedido da loja própria só o dono faz." };
 
@@ -102,20 +111,25 @@ export async function salvarPedido(envio: EnvioPedido): Promise<RespostaPedido> 
   // fiado não leva desconto de volume
   if (fiado) regrasUsadas = [];
 
-  const calc = calcularPedido(
-    {
-      itens: envio.itens,
-      tipo: envio.tipo,
-      forma_pagamento: envio.forma_pagamento,
-      distancia_km: cliente.distancia_km,
-      pedido_minimo_manual: minimoManual,
-      taxa_entrega_centavos: envio.taxa_entrega_centavos,
-      hora_agendada: envio.hora_agendada,
-    },
-    produtos,
-    regrasUsadas,
-    cfg,
-  );
+  const calcular = (desconto_pedido_centavos: number) =>
+    calcularPedido(
+      {
+        itens: envio.itens,
+        tipo: envio.tipo,
+        forma_pagamento: envio.forma_pagamento,
+        distancia_km: cliente.distancia_km,
+        pedido_minimo_manual: minimoManual,
+        taxa_entrega_centavos: envio.taxa_entrega_centavos,
+        hora_agendada: envio.hora_agendada,
+        desconto_pedido_centavos,
+      },
+      produtos,
+      regrasUsadas,
+      cfg,
+    );
+  let calc = calcular(0);
+  const descontoPedido = descontoPedidoNaEdicao(antes?.desconto_pedido ?? 0, calc.total_caixas, envio.tipo === "entrega", fiado);
+  if (descontoPedido) calc = calcular(descontoPedido);
 
   if (calc.itens.length === 0) return { ok: false, erro: "Adicione pelo menos uma caixa." };
   if (calc.fora_do_horario) {
@@ -264,12 +278,26 @@ export async function registrarPagamento(_: EstadoAcao, dados: FormData): Promis
   if (valor == null || valor <= 0) return { erro: "Valor inválido." };
   if (!["pix", "dinheiro", "cartao_credito"].includes(forma)) return { erro: "Escolha a forma." };
   try {
-    const p = await consultarUm<{ status: string }>(`select status from pedidos where id = $1`, [id]);
-    if (!p || p.status === "cancelado") return { erro: "Pedido cancelado não recebe pagamento." };
-    await consultar(
-      `insert into pagamentos (pedido_id, valor_centavos, forma, recebido_por, observacao) values ($1, $2, $3, $4, $5)`,
-      [id, valor, forma, u.id, String(dados.get("observacao") ?? "").trim() || null],
-    );
+    // trava o pedido: dois toques no botão entram em fila, e o segundo vê o pagamento do primeiro
+    const recusa = await emTransacao(async (q): Promise<EstadoAcao> => {
+      const [p] = await q<{ status: string; status_pagamento: string }>(`select status, status_pagamento from pedidos where id = $1 for update`, [id]);
+      if (!p || p.status === "cancelado") return { erro: "Pedido cancelado não recebe pagamento." };
+      const [repetido] = await q(
+        `select 1 from pagamentos where pedido_id = $1 and valor_centavos = $2 and forma = $3 and recebido_em > now() - interval '30 seconds'`,
+        [id, valor, forma],
+      );
+      if (repetido) return { ok: "Pagamento já registrado." };
+      if (p.status_pagamento === "pago") return { erro: "Este pedido já está pago." };
+      await q(`insert into pagamentos (pedido_id, valor_centavos, forma, recebido_por, observacao) values ($1, $2, $3, $4, $5)`, [
+        id,
+        valor,
+        forma,
+        u.id,
+        String(dados.get("observacao") ?? "").trim() || null,
+      ]);
+      return null;
+    });
+    if (recusa) return recusa;
   } catch (e) {
     return { erro: mensagemDoBanco(e) };
   }

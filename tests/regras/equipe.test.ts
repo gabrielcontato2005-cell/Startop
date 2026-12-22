@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diasSemEntrega, equipeTrabalhando, voltaDaEquipe } from "@/lib/regras/equipe";
+import { diasSemEntrega, equipeTrabalhando, pausaAoChamarEquipe, voltaDaEquipe } from "@/lib/regras/equipe";
 
 // horários em UTC; Brasília = UTC-3
 describe("horário da equipe", () => {
@@ -17,6 +17,12 @@ describe("horário da equipe", () => {
   });
   it("de madrugada volta hoje", () => {
     expect(voltaDaEquipe("08:00", new Date("2026-12-22T08:00:00Z"))).toBe("hoje às 08:00");
+  });
+  it("robô pausa até o fechamento, e não pausa fora do expediente", () => {
+    expect(pausaAoChamarEquipe("08:00", "17:00", 12, new Date("2026-12-22T13:00:00Z"))).toBe(7 * 60);
+    expect(pausaAoChamarEquipe("08:00", "17:00", 2, new Date("2026-12-22T13:00:00Z"))).toBe(120);
+    expect(pausaAoChamarEquipe("08:00", "17:00", 12, new Date("2026-12-22T23:00:00Z"))).toBe(0);
+    expect(pausaAoChamarEquipe("08:00", "17:00", 12, new Date("2026-12-28T13:00:00Z"))).toBe(0);
   });
   it("lista os dias sem entrega", () => {
     expect(diasSemEntrega(3, new Date("2026-12-22T13:00:00Z"))).toBe("24/12 (véspera de Natal), 25/12 (Natal)");
