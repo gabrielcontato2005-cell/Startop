@@ -383,7 +383,7 @@ function BotaoContinuar({ desabilitado, aoClicar }: { desabilitado: boolean; aoC
 }
 
 function TelaResultado({ resultado, nome }: { resultado: Sucesso; nome: string }) {
-  const zap = linkWhatsapp(configAtacado.whatsapp, resultado.mensagem);
+  const zap = linkWhatsapp(resultado.whatsapp || configAtacado.whatsapp, resultado.mensagem);
   const [segundos, setSegundos] = useState(resultado.rota === "whatsapp" ? 5 : -1);
 
   // registra no painel que o lead foi para o WhatsApp (espera no máximo 1,2 s para não segurar a pessoa)
