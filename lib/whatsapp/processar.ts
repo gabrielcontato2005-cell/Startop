@@ -93,7 +93,16 @@ export async function receberWebhook(corpo: unknown): Promise<string[]> {
   }
 
   for (const s of status) {
-    await consultar(`update whatsapp_mensagens set status = $2, erro = coalesce($3, erro) where wa_id = $1`, [s.wa_id, s.status, s.erro]);
+    const m = await consultarUm<{ contato_id: string; nome: string | null; whatsapp: string }>(
+      `update whatsapp_mensagens set status = $2, erro = coalesce($3, erro) from whatsapp_contatos w
+        where whatsapp_mensagens.wa_id = $1 and w.id = whatsapp_mensagens.contato_id and whatsapp_mensagens.status is distinct from 'failed'
+        returning whatsapp_mensagens.contato_id, coalesce(w.nome, w.nome_perfil) as nome, w.whatsapp`,
+      [s.wa_id, s.status, s.erro],
+    );
+    // a Meta aceitou mas não entregou: o cliente ficou sem a resposta, a equipe precisa saber na hora
+    if (m && s.status === "failed") {
+      await avisarEquipe(`⚠️ Mensagem não entregue`, `${m.nome || formatarWhatsapp(m.whatsapp)}: ${s.erro || "a Meta recusou"}. Responda pelo sistema.`, `/whatsapp/${m.contato_id}`);
+    }
   }
 
   // a equipe respondeu pelo app do celular (coexistência): grava e o robô sai da conversa por um tempo
