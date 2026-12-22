@@ -5,6 +5,8 @@ import { lerCatalogo, lerConfig, lerLinhas, lerRegras, type Config } from "@/lib
 import { avisarEquipe } from "@/lib/push";
 import { formatarReais } from "@/lib/regras/dinheiro";
 import { foraDoRaio, pedidoMinimo, taxaEntregaSugerida } from "@/lib/regras/entrega";
+import { diasSemEntrega, equipeTrabalhando, voltaDaEquipe } from "@/lib/regras/equipe";
+import { motivoSemEntrega, proximoDiaComEntrega } from "@/lib/regras/funcionamento";
 import { formatarData, hojeSP, somarDias } from "@/lib/regras/horario";
 import { formatarWhatsapp } from "@/lib/regras/telefone";
 import { distanciaAteCliente } from "@/lib/rota";
@@ -207,7 +209,9 @@ function promptSistema(cfg: Config, cfgRobo: ConfigRobo) {
 - Entrega na Costa Verde (Itaguaí, Coroa Grande, Muriqui, Mangaratiba, Angra dos Reis e região). Taxa e pedido mínimo dependem da distância: use calcular_entrega com o endereço antes de falar valores de entrega.
 - Pedido mínimo: se o cliente não alcança o mínimo de caixas da distância, NÃO perca a venda. O 1º pedido pode sair abaixo do mínimo: ele entra no dia de rota da região dele (ou encaixado numa rota que já passa perto do endereço), e a equipe informa o dia. Não prometa data. Do 2º pedido em diante vale o mínimo normal.
 - Nunca encerre uma venda com um "não". Se algo foge das regras (quantidade, prazo de pagamento, região, dia), ofereça a saída que existe (retirada, pedido menor no 1º pedido, encaixe na rota) e chame a equipe com o resumo do lead, sem prometer o que não pode.
-- Atendimento da equipe: ${cfg.horario_abertura} às ${cfg.horario_fechamento}. Você atende a qualquer hora.
+- Equipe: terça a domingo, das ${cfg.horario_abertura} às ${cfg.horario_fechamento}. Você atende e vende a qualquer hora, todos os dias, inclusive segunda e feriado.
+- Não tem entrega nem degustação às segundas e nos dias 24/12, 25/12, 31/12 e 01/01. Nesses dias você continua vendendo normalmente, só que a data da entrega ou da degustação é o próximo dia de funcionamento. Nunca combine entrega ou degustação nesses dias.
+- Fora do horário da equipe, você resolve sozinho tudo o que puder. Se precisar da equipe, chame mesmo assim e diga ao cliente quando ela volta (está no contexto).
 - Preços, sabores e descontos: só os que a ferramenta ver_catalogo mostrar. Nunca prometa preço, prazo, brinde, fiado ou condição que não esteja aqui: chame a equipe.
 - Pedido já feito ("cadê meu pedido", alterar, cancelar): use pedidos_do_cliente. Alterar é pelo link de acompanhamento enquanto o pedido não foi confirmado; depois disso, chame a equipe.
 - Pedido de degustação: siga a seção Degustação.
@@ -217,7 +221,7 @@ function promptSistema(cfg: Config, cfgRobo: ConfigRobo) {
 ${degustacao}${emergencial}${extra.trim() ? `\n# Instruções do dono\n${extra.trim()}\n` : ""}`;
 }
 
-function contextoContato(c: Contato) {
+function contextoContato(c: Contato, cfg: Config) {
   return [
     `WhatsApp do cliente: ${formatarWhatsapp(c.whatsapp)}`,
     `Nome: ${c.nome || c.nome_perfil || "não sabemos"}`,
@@ -228,6 +232,10 @@ function contextoContato(c: Contato) {
     c.origem === "anuncio" ? "Chegou por um anúncio." : "",
     c.observacoes ? `Anotações: ${c.observacoes}` : "",
     `Hoje: ${formatarData(hojeSP())}, ${new Date().toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" })} (horário de Brasília).`,
+    equipeTrabalhando(cfg.horario_abertura, cfg.horario_fechamento)
+      ? "Equipe trabalhando agora."
+      : `Equipe fora do horário agora; volta ${voltaDaEquipe(cfg.horario_abertura)}.`,
+    diasSemEntrega(14) ? `Sem entrega nem degustação nos próximos dias: ${diasSemEntrega(14)}.` : "",
   ]
     .filter(Boolean)
     .join("\n");
@@ -351,12 +359,20 @@ async function executar(nome: string, entrada: Record<string, string>, c: Contat
         [c.id, Math.max(cfgRobo.pausa_equipe_horas, 1), motivo],
       );
       await avisarEquipe(`🙋 WhatsApp: ${c.nome || c.nome_perfil || formatarWhatsapp(c.whatsapp)}`, motivo, `/whatsapp/${c.id}`, `whatsapp-${c.id}`);
+      const conf = await lerConfig();
+      if (!equipeTrabalhando(conf.horario_abertura, conf.horario_fechamento)) {
+        return `Equipe avisada, mas está fora do horário: volta ${voltaDaEquipe(conf.horario_abertura)}. Diga isso ao cliente em 1 frase e continue ajudando no que puder até lá (tirar dúvidas, montar o pedido pelo link).`;
+      }
       return "Equipe avisada. Diga ao cliente, em 1 frase, que uma pessoa da equipe vai continuar o atendimento por aqui em breve.";
     }
     case "agendar_degustacao": {
       const amanha = somarDias(hojeSP(), 1);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(entrada.data ?? "") || entrada.data < amanha || entrada.data > somarDias(hojeSP(), 60)) {
         return `Data inválida. A degustação é de amanhã (${formatarData(amanha)}) em diante, em até 60 dias.`;
+      }
+      const semEquipe = motivoSemEntrega(entrada.data);
+      if (semEquipe) {
+        return `Não fazemos degustação em ${formatarData(entrada.data)} (${semEquipe}). O próximo dia possível é ${formatarData(proximoDiaComEntrega(entrada.data))}: ofereça esse ou outro dia.`;
       }
       const periodo = entrada.periodo === "tarde" ? "tarde" : "manha";
       await consultar(
@@ -409,7 +425,7 @@ export async function responder(
   ];
   msgs[msgs.length - 1] = { role: "user", content: conteudoUltima };
   // contexto do lead e tarefa do momento: mensagem de sistema no fim, para não quebrar o cache do prompt fixo
-  msgs.push({ role: "system", content: `${contextoContato(c)}${opcoes.tarefa ? `\n\nTAREFA AGORA: ${opcoes.tarefa}` : ""}` });
+  msgs.push({ role: "system", content: `${contextoContato(c, cfg)}${opcoes.tarefa ? `\n\nTAREFA AGORA: ${opcoes.tarefa}` : ""}` });
 
   for (let volta = 0; volta < 6; volta++) {
     const r = await claude().beta.messages.create({

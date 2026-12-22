@@ -9,7 +9,8 @@ import { consultarUm, emTransacao } from "@/lib/db";
 import { lerCatalogo, lerConfig, lerRegras } from "@/lib/dados";
 import { ehCodigo, gerarCodigo, mensagemPedidoCatalogo, origemDoPedidoCatalogo } from "@/lib/regras/catalogo";
 import { formatarReais } from "@/lib/regras/dinheiro";
-import { hojeSP, somarDias } from "@/lib/regras/horario";
+import { motivoSemEntrega, proximoDiaComEntrega } from "@/lib/regras/funcionamento";
+import { formatarData, hojeSP, somarDias } from "@/lib/regras/horario";
 import { avisarEquipe } from "@/lib/push";
 import { distanciaAteCliente } from "@/lib/rota";
 import { foraDoRaio, pedidoMinimo, taxaEntregaSugerida } from "@/lib/regras/entrega";
@@ -55,6 +56,7 @@ export async function enviarPedidoCatalogo(entrada: EntradaPedidoCatalogo): Prom
   const hoje = hojeSP();
   // alta demanda: pedido com pelo menos 1 dia de antecedência
   if (d.data <= hoje || d.data > somarDias(hoje, 30)) return { ok: false, erro: "Os pedidos são com 1 dia de antecedência: escolha de amanhã em diante." };
+  if (motivoSemEntrega(d.data)) return { ok: false, erro: semEntrega(d.data) };
   if (d.tipo === "entrega" && (!d.logradouro || !d.numero || !d.bairro)) return { ok: false, erro: "Preencha o endereço da entrega." };
 
   // robô: campo escondido preenchido ou pedido feito em menos de 5 segundos
@@ -240,6 +242,7 @@ export async function alterarPedidoCatalogo(entrada: EntradaAlteracao): Promise<
   if (!ehCodigo(d.codigo)) return { ok: false, erro: "Pedido não encontrado." };
   const hoje = hojeSP();
   if (d.data < hoje || d.data > somarDias(hoje, 30)) return { ok: false, erro: "Escolha um dia nos próximos 30 dias." };
+  if (motivoSemEntrega(d.data)) return { ok: false, erro: semEntrega(d.data) };
 
   const [catalogo, regras, cfg] = await Promise.all([lerCatalogo(true), lerRegras(), lerConfig()]);
   const produtos = new Map(catalogo.map((p) => [p.id, p]));
@@ -357,4 +360,8 @@ export async function calcularEntrega(endereco: z.input<typeof EnderecoEntrega>)
   const km = await distanciaAteCliente(lojaDe(cfg), v.data);
   if (km == null) return null;
   return { km, taxa_centavos: taxaEntregaSugerida(km, cfg), minimo: pedidoMinimo(km, cfg), fora_do_raio: foraDoRaio(km, cfg) };
+}
+
+function semEntrega(data: string) {
+  return `Não entregamos em ${formatarData(data)} (${motivoSemEntrega(data)}). O próximo dia com entrega é ${formatarData(proximoDiaComEntrega(data))}.`;
 }

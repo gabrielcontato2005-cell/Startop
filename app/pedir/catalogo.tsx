@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { configAtacado } from "@/lib/leads-config";
 import { formatarReais, percentualDe } from "@/lib/regras/dinheiro";
 import { embedInstagram } from "@/lib/regras/catalogo";
+import { motivoSemEntrega, proximoDiaComEntrega } from "@/lib/regras/funcionamento";
 import { formatarData, somarDias } from "@/lib/regras/horario";
 import { CAMPOS_ORIGEM } from "@/lib/regras/lead";
 import { calcularDescontos, type RegraDesconto } from "@/lib/regras/pedido";
@@ -139,7 +140,11 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
   const [tipo, setTipo] = useState<"entrega" | "retirada">(editando?.tipo ?? "entrega");
   const [pagamento, setPagamento] = useState<(typeof PAGAMENTOS)[number]["id"]>(editando?.pagamento ?? "pix");
   // pedido com 1 dia de antecedência (alta demanda). Alterando, mantém o dia que já estava marcado.
-  const [data, setData] = useState(editando && editando.data >= hoje ? editando.data : somarDias(hoje, 1));
+  // segunda e festas de fim de ano não têm entrega: os botões rápidos pulam esses dias
+  const dia1 = proximoDiaComEntrega(somarDias(hoje, 1));
+  const dia2 = proximoDiaComEntrega(somarDias(dia1, 1));
+  const [data, setData] = useState(editando && editando.data >= hoje && !motivoSemEntrega(editando.data) ? editando.data : dia1);
+  const [avisoDia, setAvisoDia] = useState("");
   const [obs, setObs] = useState("");
   const [armadilha, setArmadilha] = useState("");
   const [erro, setErro] = useState<string | null>(null);
@@ -464,14 +469,17 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
           <h2 className="mb-1 text-sm font-bold text-white/80">Para quando?</h2>
           <p className="mb-2 text-xs text-white/55">Pedidos com 1 dia de antecedência, por causa da alta demanda.</p>
           <div className="mb-5 grid grid-cols-3 gap-2">
-            {[somarDias(hoje, 1), somarDias(hoje, 2)].map((d, i) => (
+            {[dia1, dia2].map((d) => (
               <button
                 key={d}
                 type="button"
-                onClick={() => setData(d)}
+                onClick={() => {
+                  setData(d);
+                  setAvisoDia("");
+                }}
                 className={`min-h-12 rounded-xl text-sm font-bold ring-1 ${data === d ? "bg-amarelo text-roxo-escuro ring-amarelo" : "bg-white/[0.05] text-white/80 ring-white/15"}`}
               >
-                {i === 0 ? "Amanhã" : formatarData(d).slice(0, 5)}
+                {d === somarDias(hoje, 1) ? "Amanhã" : formatarData(d).slice(0, 5)}
               </button>
             ))}
             <input
@@ -479,11 +487,22 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
               min={editando && editando.data < somarDias(hoje, 1) ? editando.data : somarDias(hoje, 1)}
               max={somarDias(hoje, 30)}
               value={data}
-              onChange={(e) => e.target.value && setData(e.target.value)}
-              className={`min-h-12 rounded-xl border-0 px-2 text-center text-sm font-bold ring-1 ${data > somarDias(hoje, 2) || data < somarDias(hoje, 1) ? "bg-amarelo text-roxo-escuro ring-amarelo" : "bg-white/[0.05] text-white/80 ring-white/15"}`}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (!v) return;
+                const motivo = motivoSemEntrega(v);
+                if (motivo) {
+                  setAvisoDia(`Não entregamos em ${formatarData(v).slice(0, 5)} (${motivo}). Escolha outro dia.`);
+                  return;
+                }
+                setAvisoDia("");
+                setData(v);
+              }}
+              className={`min-h-12 rounded-xl border-0 px-2 text-center text-sm font-bold ring-1 ${data !== dia1 && data !== dia2 ? "bg-amarelo text-roxo-escuro ring-amarelo" : "bg-white/[0.05] text-white/80 ring-white/15"}`}
               aria-label="Outro dia"
             />
           </div>
+          <p className={`-mt-3 mb-5 text-xs ${avisoDia ? "text-amber-200" : "text-white/45"}`}>{avisoDia || "Não entregamos às segundas nem em 24, 25 e 31/12 e 1º/01."}</p>
 
           <h2 className="mb-1 text-sm font-bold text-white/80">Pagamento</h2>
           <p className="mb-2 text-xs text-white/55">💵 Pagamento no ato da {entrega ? "entrega" : "retirada"}. Escolha como vai pagar:</p>
