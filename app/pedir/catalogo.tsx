@@ -667,7 +667,7 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
         )}
 
         <div className="mt-3 rounded-2xl bg-gradient-to-br from-laranja/30 to-amarelo/15 p-4 ring-1 ring-laranja/50">
-          <p className="text-xs font-extrabold uppercase tracking-wide text-amarelo">🎁 Só no 1º pedido</p>
+          <p className="text-xs font-extrabold uppercase tracking-wide text-amarelo">☀️ Promoção de Verão · só no 1º pedido</p>
           <p className="mt-1 text-base font-extrabold leading-snug">
             {formatarReais(PRIMEIRO_PEDIDO.desconto_centavos)} de desconto no 1º pedido com {PRIMEIRO_PEDIDO.minimo_caixas} caixas ou mais
           </p>
