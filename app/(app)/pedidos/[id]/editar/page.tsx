@@ -22,7 +22,7 @@ export default async function EditarPedido({ params }: PageProps<"/pedidos/[id]/
 
   const [itens, clientes, produtos, regras, config, custos] = await Promise.all([
     consultar<{ produto_id: string; quantidade: number }>(`select produto_id, quantidade from itens_pedido where pedido_id = $1`, [id]),
-    lerClientesParaPedido(u.perfil === "dono"),
+    lerClientesParaPedido(u.perfil === "dono", id),
     lerCatalogo(),
     lerRegras(),
     lerConfig(),

@@ -8,6 +8,7 @@ import { lerReais, percentualDe } from "@/lib/regras/dinheiro";
 import { ORIGENS_VENDA, calcularPedido, precoConsumidor, precoDeCusto, type FormaPagamento, type OrigemVenda, type RegraDesconto, type TipoPedido } from "@/lib/regras/pedido";
 import { normalizarWhatsapp } from "@/lib/regras/telefone";
 import { exigirEquipe, exigirUsuario } from "@/lib/sessao";
+import { ligarVendaAoLead } from "@/lib/venda-do-lead";
 
 export type EnvioPedido = {
   id?: string;
@@ -120,7 +121,12 @@ export async function salvarPedido(envio: EnvioPedido): Promise<RespostaPedido> 
   if (calc.fora_do_horario) {
     return { ok: false, erro: `Horário fora do funcionamento (${cfg.horario_abertura} às ${cfg.horario_fechamento}).` };
   }
-  const liberar = dono && envio.liberar_minimo;
+  // o 1º pedido pode sair abaixo do mínimo, encaixado na rota da região: a equipe libera sem o dono
+  const primeiro =
+    envio.liberar_minimo && !dono
+      ? !(await consultarUm(`select 1 from pedidos where cliente_id = $1 and status <> 'cancelado' and id is distinct from $2::uuid limit 1`, [envio.cliente_id, envio.id ?? null]))
+      : false;
+  const liberar = envio.liberar_minimo && (dono || (primeiro && !calc.fora_do_raio));
   if (calc.fora_do_raio && !liberar) return { ok: false, erro: `Cliente fora do raio de entrega (${cfg.raio_max_km} km).` };
   if (calc.abaixo_do_minimo && !liberar) {
     return { ok: false, erro: `Entrega pede no mínimo ${calc.pedido_minimo} caixas (o pedido tem ${calc.total_caixas}).` };
@@ -163,6 +169,7 @@ export async function salvarPedido(envio: EnvioPedido): Promise<RespostaPedido> 
       );
       return r.id;
     });
+    if (envio.confirmar) await fecharLead(id);
     revalidatePath("/pedidos");
     revalidatePath("/");
     return { ok: true, id };
@@ -214,12 +221,18 @@ export async function mudarStatus(_: EstadoAcao, dados: FormData): Promise<Estad
   } catch (e) {
     return { erro: mensagemDoBanco(e) };
   }
+  if (status !== "cancelado") await fecharLead(id);
   revalidatePath("/pedidos");
   revalidatePath(`/pedidos/${id}`);
   revalidatePath("/separacao");
   revalidatePath("/rotas");
   revalidatePath("/");
   return null;
+}
+
+/** Liga a venda ao lead depois de gravar: se falhar, o pedido confirmado continua valendo. */
+async function fecharLead(pedidoId: string) {
+  await ligarVendaAoLead(consultar, pedidoId).catch((e) => console.error("ligar venda ao lead", e));
 }
 
 type Consulta = <T = Record<string, unknown>>(sql: string, params?: unknown[]) => Promise<T[]>;

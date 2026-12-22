@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import { Aviso, Botao, Cartao, Secao, classeCampo } from "@/components/ui";
 import type { ClienteResumo, Config, ProdutoCatalogo } from "@/lib/dados";
 import { formatarReais, lerReais } from "@/lib/regras/dinheiro";
+import { motivoSemEntrega, proximoDiaComEntrega } from "@/lib/regras/funcionamento";
 import { formatarData } from "@/lib/regras/horario";
 import { ORIGEM_VENDA, calcularPedido, precoConsumidor, precoDeCusto, type FormaPagamento, type OrigemVenda, type RegraDesconto, type TipoPedido } from "@/lib/regras/pedido";
 import { formatarWhatsapp } from "@/lib/regras/telefone";
@@ -147,6 +148,8 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
       .slice(0, 30);
   }, [busca, clientes]);
 
+  // regra do dono: o 1º pedido pode sair abaixo do mínimo, e aí qualquer pessoa da equipe libera
+  const podeLiberar = dono || (!!cliente && !cliente.ja_comprou && !calc.fora_do_raio);
   const bloqueio =
     !cliente
       ? "Escolha o cliente"
@@ -156,7 +159,7 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
         ? "Adicione caixas"
         : calc.fora_do_horario
           ? "Horário fora do funcionamento"
-          : (calc.abaixo_do_minimo || calc.fora_do_raio) && !(dono && liberar)
+          : (calc.abaixo_do_minimo || calc.fora_do_raio) && !(podeLiberar && liberar)
             ? calc.fora_do_raio
               ? "Fora do raio de entrega"
               : `Mínimo de ${calc.pedido_minimo} caixas`
@@ -520,16 +523,21 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
         {tipo === "entrega" && !especial && cliente.distancia_km == null && cliente.pedido_minimo_manual == null && (
           <Aviso tipo="info">Cliente sem distância cadastrada: não dá para conferir o pedido mínimo nem sugerir a taxa.</Aviso>
         )}
+        {tipo === "entrega" && motivoSemEntrega(data) && (
+          <Aviso tipo="alerta">
+            Não tem entrega neste dia ({motivoSemEntrega(data)}). Próximo dia: {formatarData(proximoDiaComEntrega(data))}.
+          </Aviso>
+        )}
         {calc.fora_do_horario && <Aviso tipo="erro">Horário fora do funcionamento ({config.horario_abertura} às {config.horario_fechamento}).</Aviso>}
         {(calc.abaixo_do_minimo || calc.fora_do_raio) && (
           <Aviso tipo="alerta">
             {calc.fora_do_raio
               ? `Cliente a ${cliente.distancia_km} km, fora do raio de entrega (${config.raio_max_km} km).`
               : `Para entregar a ${String(cliente.distancia_km ?? "").replace(".", ",")} km o mínimo é ${calc.pedido_minimo} caixas. Faltam ${(calc.pedido_minimo ?? 0) - calc.total_caixas}.`}
-            {dono ? (
+            {podeLiberar ? (
               <label className="mt-2 flex items-center gap-2 font-medium">
                 <input type="checkbox" checked={liberar} onChange={(e) => setLiberar(e.target.checked)} className="h-5 w-5" />
-                Liberar mesmo assim (fica registrado)
+                {!cliente.ja_comprou && !calc.fora_do_raio ? "1º pedido: liberar e encaixar na rota da região" : "Liberar mesmo assim"} (fica registrado)
               </label>
             ) : (
               <div className="mt-1">Mude para retirada ou peça ao dono para liberar.</div>
