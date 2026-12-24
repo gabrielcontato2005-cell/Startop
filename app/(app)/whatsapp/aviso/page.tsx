@@ -11,7 +11,7 @@ export default async function AvisoClientes({ searchParams }: PageProps<"/whatsa
   const sp = await searchParams;
   const modelo = String(sp.modelo ?? "aviso_numero_novo");
   const clientes = await clientesDoAviso(modelo);
-  const faltam = clientes.filter((c) => !c.ja_avisado);
+  const faltam = clientes.filter((c) => !c.fora);
 
   return (
     <Pagina titulo="📣 Aviso para clientes" voltar="/whatsapp">
@@ -47,7 +47,7 @@ export default async function AvisoClientes({ searchParams }: PageProps<"/whatsa
                 {c.nome_loja} <span className="opacity-60">({nomeDoAviso(c)})</span>
               </span>
               <span className="opacity-70">
-                {formatarWhatsapp(c.whatsapp)} {c.ja_avisado ? "✓" : ""}
+                {formatarWhatsapp(c.whatsapp)} {c.ja_avisado ? "✓" : c.fora ? `· fica de fora (${c.fora})` : ""}
               </span>
             </li>
           ))}

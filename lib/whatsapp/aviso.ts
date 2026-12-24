@@ -2,11 +2,23 @@ import "server-only";
 import { consultar } from "@/lib/db";
 import { primeiroNome } from "@/lib/regras/whatsapp";
 import { normalizarWhatsapp } from "@/lib/regras/telefone";
+import { CHEFE_DE_ROTAS, RESPONSAVEL_VENDAS } from "@/lib/contatos-equipe";
 import { enviarModelo } from "./api";
 
 // Aviso em massa (modelo aprovado da Meta) para quem já comprou: um envio por número, nunca repete o mesmo modelo.
 
-export type ClienteAviso = { id: string; nome_loja: string; responsavel: string | null; whatsapp: string; ja_avisado: boolean };
+export type ClienteAviso = {
+  id: string;
+  nome_loja: string;
+  responsavel: string | null;
+  whatsapp: string;
+  ja_avisado: boolean;
+  /** Por que fica de fora (já recebeu, já conversa no número novo, é da equipe). */
+  fora: string | null;
+};
+
+// números da equipe não recebem aviso de cliente (o Silvino tem cadastro de "cliente" da loja)
+const DA_EQUIPE = new Set([CHEFE_DE_ROTAS.whatsapp, RESPONSAVEL_VENDAS.whatsapp]);
 
 const marca = (modelo: string) => `[aviso para clientes (modelo ${modelo})]`;
 
@@ -20,7 +32,7 @@ export function nomeDoAviso(c: { responsavel: string | null; nome_loja: string }
 
 /** Clientes com pedido não cancelado e WhatsApp válido, um por número. */
 export async function clientesDoAviso(modelo: string): Promise<ClienteAviso[]> {
-  const linhas = await consultar<Omit<ClienteAviso, "ja_avisado">>(
+  const linhas = await consultar<Omit<ClienteAviso, "ja_avisado" | "fora">>(
     `select c.id, c.nome_loja, c.responsavel, c.whatsapp from clientes c
       where c.whatsapp is not null
         and exists (select 1 from pedidos p where p.cliente_id = c.id and p.status <> 'cancelado')
@@ -34,13 +46,24 @@ export async function clientesDoAviso(modelo: string): Promise<ClienteAviso[]> {
       )
     ).map((r) => r.whatsapp),
   );
+  // já escreveu no número novo: sabe o número, não precisa do aviso
+  const conversam = new Set(
+    (
+      await consultar<{ whatsapp: string }>(
+        `select distinct w.whatsapp from whatsapp_contatos w join whatsapp_mensagens m on m.contato_id = w.id where m.direcao = 'entrada'`,
+      )
+    ).map((r) => r.whatsapp),
+  );
   const vistos = new Set<string>();
   const saida: ClienteAviso[] = [];
   for (const l of linhas) {
     const n = normalizarWhatsapp(l.whatsapp);
-    if (!n || n === "5521900000001" || vistos.has(n)) continue; // 5521900000001 = pedido de teste
+    // 5521900000001 = pedido de teste; DDD 55 (RS) aqui é número cadastrado errado (55 repetido ou faltando dígito)
+    if (!n || n === "5521900000001" || n.startsWith("5555") || vistos.has(n)) continue;
     vistos.add(n);
-    saida.push({ ...l, whatsapp: n, ja_avisado: avisados.has(n) });
+    const ja = avisados.has(n);
+    const fora = ja ? "já recebeu" : DA_EQUIPE.has(n) ? "é da equipe" : conversam.has(n) ? "já fala no número novo" : null;
+    saida.push({ ...l, whatsapp: n, ja_avisado: ja, fora });
   }
   return saida;
 }
@@ -49,7 +72,7 @@ export async function clientesDoAviso(modelo: string): Promise<ClienteAviso[]> {
 export async function dispararAviso(modelo: string, idioma: string) {
   const resumo = { enviados: 0, pulados: 0, erros: [] as string[] };
   for (const c of await clientesDoAviso(modelo)) {
-    if (c.ja_avisado) {
+    if (c.fora) {
       resumo.pulados++;
       continue;
     }
