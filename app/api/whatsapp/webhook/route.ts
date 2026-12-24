@@ -1,5 +1,6 @@
 import { after, NextResponse, type NextRequest } from "next/server";
 import { assinaturaValida } from "@/lib/regras/whatsapp";
+import { chamarLeadsSemMensagem } from "@/lib/whatsapp/boas-vindas";
 import { processarContato, receberWebhook } from "@/lib/whatsapp/processar";
 
 // Webhook da API oficial do WhatsApp. Cadastro no app da Meta: URL https://<site>/api/whatsapp/webhook,
@@ -35,6 +36,8 @@ export async function POST(req: NextRequest) {
   try {
     const contatos = await receberWebhook(corpo);
     if (contatos.length) after(() => Promise.all(contatos.map((id) => processarContato(id).catch((e) => console.error("whatsapp processar", e)))));
+    // rede de segurança da 1ª mensagem do formulário: qualquer evento da Meta confere quem ficou sem conversa
+    after(() => chamarLeadsSemMensagem().catch((e) => console.error("boas-vindas formulario", e)));
   } catch (e) {
     // devolve 200 mesmo assim: senão a Meta reenvia em loop e pode desligar o webhook
     console.error("whatsapp webhook", e);
