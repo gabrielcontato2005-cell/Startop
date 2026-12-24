@@ -100,7 +100,15 @@ export async function receberWebhook(corpo: unknown): Promise<string[]> {
       [s.wa_id, s.status, s.erro],
     );
     // a Meta aceitou mas não entregou: o cliente ficou sem a resposta, a equipe precisa saber na hora
-    if (m && s.status === "failed") {
+    if (m && s.status === "failed" && /\b131049\b/.test(s.erro ?? "")) {
+      // limite da Meta de propaganda por pessoa: insistir na hora não adianta. O follow-up diário tenta de novo
+      // só depois de 20 h sem conversa, na rodada das 10h seguinte (1 a 2 dias depois).
+      await avisarEquipe(
+        `⏸️ Meta segurou a mensagem`,
+        `${m.nome || formatarWhatsapp(m.whatsapp)}: limite de propaganda por pessoa da Meta. O robô tenta de novo em 1 a 2 dias; se quiser, chame pelo celular.`,
+        `/whatsapp/${m.contato_id}`,
+      );
+    } else if (m && s.status === "failed") {
       await avisarEquipe(`⚠️ Mensagem não entregue`, `${m.nome || formatarWhatsapp(m.whatsapp)}: ${s.erro || "a Meta recusou"}. Responda pelo sistema.`, `/whatsapp/${m.contato_id}`);
     }
   }

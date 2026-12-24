@@ -20,6 +20,11 @@ type Candidato = Contato & {
 
 const MAX_IA_POR_RODADA = 15;
 
+/** SQL (alias l = leads_atacado): a pessoa já mandou a mensagem pronta do formulário, mesmo de outro número. */
+export const JA_ESCREVEU_DE_OUTRO_NUMERO = `exists (select 1 from whatsapp_mensagens m
+    where m.direcao = 'entrada' and m.criado_em > l.criado_em - interval '1 day' and m.texto ilike 'Oi! Sou %'
+      and split_part(split_part(split_part(substr(m.texto, 9), '.', 1), ',', 1), ' (', 1) ilike trim(l.nome))`;
+
 export async function rodarFollowup(agora = new Date()) {
   const cfg = await lerConfigWhatsapp();
   const resumo = { formulario: 0, modelos: 0, ia: 0, erros: [] as string[] };
@@ -102,6 +107,8 @@ export async function leadsSemConversa(temperaturas?: string[], limite = 200): P
      select distinct on (l.whatsapp) l.id, l.nome, l.whatsapp, l.cidade, l.temperatura, l.criado_em from leads_atacado l
       where l.criado_em > now() - interval '14 days' and l.status not in ('fechado', 'perdido') and l.nome !~* 'teste'
         and not exists (select 1 from whatsapp_contatos w where w.whatsapp = l.whatsapp)
+        -- já conversou de OUTRO número: a mensagem pronta do formulário traz "Oi! Sou <nome>." (caso Ricardo, 24/12)
+        and not ${JA_ESCREVEU_DE_OUTRO_NUMERO}
         -- quem já comprou não recebe (decisão do dono, 24/12: "dispare para todos que não compraram")
         and not exists (select 1 from pedidos p join clientes cl on cl.id = p.cliente_id
                          where p.status <> 'cancelado' and regexp_replace(cl.whatsapp, '\\D', '', 'g') in (l.whatsapp, substr(l.whatsapp, 3)))

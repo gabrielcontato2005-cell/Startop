@@ -3,6 +3,7 @@ import { consultar } from "@/lib/db";
 import { primeiroNome } from "@/lib/regras/whatsapp";
 import { normalizarWhatsapp } from "@/lib/regras/telefone";
 import { enviarModelo, whatsappConfigurado } from "./api";
+import { JA_ESCREVEU_DE_OUTRO_NUMERO } from "./followup";
 import { lerConfigWhatsapp } from "./processar";
 
 // 1ª mensagem automática para quem preencheu o /atacado e não escreveu no WhatsApp.
@@ -26,6 +27,7 @@ export async function chamarLeadsSemMensagem(): Promise<{ enviados: number; erro
       where l.criado_em between now() - interval '${JANELA_HORAS} hours' and now() - interval '${ESPERA_BOAS_VINDAS_MIN} minutes'
         and l.status = 'novo' and l.nome !~* 'teste'
         and not exists (select 1 from whatsapp_contatos w where w.whatsapp = l.whatsapp)
+        and not ${JA_ESCREVEU_DE_OUTRO_NUMERO}
         -- quem já comprou não recebe a mensagem de boas-vindas
         and not exists (select 1 from pedidos p join clientes c on c.id = p.cliente_id
                          where regexp_replace(c.whatsapp, '\\D', '', 'g') in (l.whatsapp, substr(l.whatsapp, 3)) and p.status <> 'cancelado')
