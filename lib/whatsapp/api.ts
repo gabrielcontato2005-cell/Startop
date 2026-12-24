@@ -98,3 +98,20 @@ export async function baixarMidia(midiaId: string): Promise<{ dados: Buffer; mim
   if (!arq.ok) throw new Error(`download da mídia ${arq.status}`);
   return { dados: Buffer.from(await arq.arrayBuffer()), mime: mime_type };
 }
+
+/** Status do modelo na Meta (APPROVED, PENDING, REJECTED...). WHATSAPP_WABA_ID opcional; padrão = conta do 21 99085-0677. */
+export async function statusDoModelo(nome: string): Promise<string> {
+  const waba = process.env.WHATSAPP_WABA_ID || "1226886296339794";
+  try {
+    const r = await fetch(`${base()}/${waba}/message_templates?name=${encodeURIComponent(nome)}&fields=name,status,language`, {
+      headers: { Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}` },
+      signal: AbortSignal.timeout(10000),
+      cache: "no-store",
+    });
+    const j = (await r.json().catch(() => ({}))) as { data?: { name: string; status: string }[]; error?: { message?: string } };
+    if (!r.ok) return `não consegui ler (${j.error?.message ?? r.status})`;
+    return j.data?.find((m) => m.name === nome)?.status ?? "não existe na Meta";
+  } catch (e) {
+    return `não consegui ler (${(e as Error).message})`;
+  }
+}
