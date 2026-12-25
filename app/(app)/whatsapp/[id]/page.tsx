@@ -31,7 +31,7 @@ type Contato = {
   anuncio: { headline?: string; source_url?: string } | null;
 };
 
-type Mensagem = { id: string; direcao: string; autor: string; tipo: string; texto: string | null; criado_em: string; status: string | null; erro: string | null };
+type Mensagem = { id: string; direcao: string; autor: string; tipo: string; texto: string | null; criado_em: string; status: string | null; erro: string | null; tem_midia: boolean };
 
 const AUTOR: Record<string, string> = { robo: "🤖 Robô", equipe: "👤 Equipe", followup: "🔁 Follow-up", cliente: "" };
 
@@ -49,7 +49,8 @@ export default async function Conversa({ params, searchParams }: PageProps<"/wha
   );
   if (!c) notFound();
   const mensagens = await consultar<Mensagem>(
-    `select * from (select id, direcao, autor, tipo, texto, criado_em, status, erro from whatsapp_mensagens where contato_id = $1 order by criado_em desc limit 300) x
+    `select * from (select id, direcao, autor, tipo, texto, criado_em, status, erro,
+              (direcao = 'entrada' and midia_id is not null) as tem_midia from whatsapp_mensagens where contato_id = $1 order by criado_em desc limit 300) x
       order by criado_em`,
     [id],
   );
@@ -116,6 +117,8 @@ export default async function Conversa({ params, searchParams }: PageProps<"/wha
       <div className="mb-3 space-y-2">
         {mensagens.map((m) => {
           const saida = m.direcao === "saida";
+          const foto = m.tem_midia && m.tipo === "image";
+          const audio = m.tem_midia && m.tipo === "audio";
           return (
             <div key={m.id} className={`flex ${saida ? "justify-end" : "justify-start"}`}>
               <div
@@ -124,7 +127,16 @@ export default async function Conversa({ params, searchParams }: PageProps<"/wha
                 }`}
               >
                 {AUTOR[m.autor] && <div className="mb-0.5 text-[11px] font-semibold text-white/50">{AUTOR[m.autor]}</div>}
-                <div className="whitespace-pre-wrap break-words">{m.texto || `[${m.tipo}]`}</div>
+                {audio && <audio controls preload="none" src={`/whatsapp/midia/${m.id}`} className="my-1 h-11 w-64 max-w-full" />}
+                {foto && (
+                  <a href={`/whatsapp/midia/${m.id}`} target="_blank" rel="noopener" className="my-1 block">
+                    {/* eslint-disable-next-line @next/next/no-img-element -- foto particular, exige login */}
+                    <img src={`/whatsapp/midia/${m.id}`} alt="Foto do cliente (não carregou: pode ter expirado na Meta)" className="max-h-96 rounded-xl" />
+                  </a>
+                )}
+                {!(foto && (!m.texto || m.texto === "[foto]")) && (
+                  <div className="whitespace-pre-wrap break-words">{m.texto || `[${m.tipo}]`}</div>
+                )}
                 <div className="mt-0.5 text-right text-[11px] text-white/40">
                   {formatarDataHora(m.criado_em)}
                   {saida && m.status && ` · ${m.status === "read" ? "lida" : m.status === "delivered" ? "entregue" : m.status === "failed" ? "falhou" : "enviada"}`}
