@@ -1,13 +1,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { redirect } from "next/navigation";
 import { consultar, consultarUm } from "@/lib/db";
 import { ehUuid } from "@/lib/dados";
 import { exigirDono, exigirEquipe } from "@/lib/sessao";
 import { primeiroNome } from "@/lib/regras/whatsapp";
 import { enviarModelo } from "@/lib/whatsapp/api";
-import { enviarESalvar, lerConfigWhatsapp } from "@/lib/whatsapp/processar";
+import { enviarESalvar, lerConfigWhatsapp, responderEsperando } from "@/lib/whatsapp/processar";
 
 const ETAPAS = ["novo", "conversando", "interessado", "negociando", "fechou", "perdido", "nao_incomodar"];
 
@@ -60,6 +61,7 @@ export async function mudarEtapa(dados: FormData) {
 
 export async function salvarConfigWhatsapp(dados: FormData) {
   await exigirDono();
+  const saldoAntes = (await lerConfigWhatsapp()).ia_saldo_usd;
   const n = (k: string, min: number, max: number, padrao: number) => {
     const v = Number(dados.get(k));
     return Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : padrao;
@@ -103,7 +105,19 @@ export async function salvarConfigWhatsapp(dados: FormData) {
     ],
   );
   revalidatePath("/whatsapp");
+  // saldo novo na IA: responde sozinho quem ficou esperando
+  if (dados.get("ia_zerar") === "on" || (await lerConfigWhatsapp()).ia_saldo_usd !== saldoAntes) {
+    after(() => responderEsperando());
+    redirect("/whatsapp/config?respondendo=1");
+  }
   redirect("/whatsapp/config?salvo=1");
+}
+
+/** Depois de pôr saldo novo na IA: o robô responde quem escreveu nas últimas 23 h e ficou sem resposta. */
+export async function responderQuemEspera() {
+  await exigirDono();
+  after(() => responderEsperando());
+  redirect("/whatsapp/config?respondendo=1");
 }
 
 /** Reabre conversa com mais de 24 h: manda um modelo aprovado (a Meta cobra por mensagem de marketing). */

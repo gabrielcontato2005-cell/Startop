@@ -12,6 +12,7 @@ import { formatarReais } from "@/lib/regras/dinheiro";
 import { motivoSemEntrega, proximoDiaComEntrega } from "@/lib/regras/funcionamento";
 import { formatarData, hojeSP, somarDias } from "@/lib/regras/horario";
 import { avisarEquipe } from "@/lib/push";
+import { rotaDoPedido } from "@/lib/rotas-regiao";
 import { distanciaAteCliente } from "@/lib/rota";
 import { foraDoRaio, pedidoMinimo, taxaAbaixoDoMinimo, taxaEntregaSugerida } from "@/lib/regras/entrega";
 import { lerOrigem } from "@/lib/regras/lead";
@@ -208,13 +209,14 @@ export async function enviarPedidoCatalogo(entrada: EntradaPedidoCatalogo): Prom
     revalidatePath("/pedidos");
     revalidatePath("/");
     const caixas = r.calc.total_caixas;
-    after(() =>
-      avisarEquipe(
+    after(async () => {
+      const rota = await rotaDoPedido(r.id).catch(() => "");
+      await avisarEquipe(
         `🛎️ Pedido novo nº ${r.numero}`,
-        `${d.loja} · ${caixas > 0 ? `${caixas} caixa${caixas === 1 ? "" : "s"} · ` : ""}${formatarReais(r.calc.total_centavos)}`,
+        `${d.loja} · ${caixas > 0 ? `${caixas} caixa${caixas === 1 ? "" : "s"} · ` : ""}${formatarReais(r.calc.total_centavos)}${rota ? `\n🚚 ${rota}` : ""}`,
         `/pedidos/${r.id}`,
-      ),
-    );
+      );
+    });
     return { ok: true, codigo, numero: r.numero, mensagem };
   } catch (e) {
     if (e instanceof ErroDoCliente) return { ok: false, erro: e.message };
@@ -363,7 +365,10 @@ export async function alterarPedidoCatalogo(entrada: EntradaAlteracao): Promise<
     }).replace(/^Olá! Acabei de fazer o pedido/, "Olá! Alterei o pedido");
     revalidatePath("/pedidos");
     revalidatePath("/");
-    after(() => avisarEquipe(`✏️ Cliente alterou o pedido nº ${r.numero}`, `${r.loja} · confira antes de confirmar`, `/pedidos/${r.id}`));
+    after(async () => {
+      const rota = await rotaDoPedido(r.id).catch(() => "");
+      await avisarEquipe(`✏️ Cliente alterou o pedido nº ${r.numero}`, `${r.loja} · confira antes de confirmar${rota ? `\n🚚 ${rota}` : ""}`, `/pedidos/${r.id}`);
+    });
     return { ok: true, codigo: d.codigo, numero: r.numero, mensagem };
   } catch (e) {
     if (e instanceof ErroDoCliente) return { ok: false, erro: e.message };

@@ -10,7 +10,9 @@ import { diasSemEntrega, equipeTrabalhando, pausaAoChamarEquipe, voltaDaEquipe }
 import { motivoSemEntrega, proximoDiaComEntrega } from "@/lib/regras/funcionamento";
 import { dataValida, formatarData, hojeSP, somarDias } from "@/lib/regras/horario";
 import { formatarWhatsapp } from "@/lib/regras/telefone";
+import { regiaoDoEndereco } from "@/lib/regras/regioes";
 import { distanciaAteCliente } from "@/lib/rota";
+import { proximasRotas } from "@/lib/rotas-regiao";
 import { montarHistorico, type MensagemHistorico } from "@/lib/regras/whatsapp";
 
 export type { MensagemHistorico };
@@ -117,7 +119,7 @@ const FERRAMENTAS: Anthropic.Beta.BetaTool[] = [
   {
     name: "atualizar_contato",
     description:
-      "Guarda o que você descobriu sobre o lead e em que etapa da venda ele está. Chame sempre que souber o nome, a loja ou a cidade, ou quando a etapa mudar. Etapas: conversando, interessado (quer comprar, ainda vendo), negociando (falando de quantidade, entrega, pagamento), fechou (fez ou vai fazer o pedido agora), perdido (disse que não vai comprar), nao_incomodar (pediu para não receber mais mensagens).",
+      "Guarda o que você descobriu sobre o lead e em que etapa da venda ele está. Chame só quando souber algo novo (nome, loja, cidade, volume) ou quando a etapa mudar. Etapas: conversando, interessado (quer comprar, ainda vendo), negociando (falando de quantidade, entrega, pagamento), fechou (fez ou vai fazer o pedido agora), perdido (disse que não vai comprar), nao_incomodar (pediu para não receber mais mensagens).",
     input_schema: {
       type: "object",
       properties: {
@@ -198,7 +200,7 @@ function promptSistema(cfg: Config, cfgRobo: ConfigRobo) {
   return `Você é o Gabriel, representante da Distribuidora StarTop Costa Verde no WhatsApp (apresente-se assim no primeiro contato: "Aqui é o Gabriel, representante da StarTop"). A StarTop vende caixas de açaí e de sorvete no atacado para açaiterias, sorveterias, lanchonetes, mercados e quem revende, e também para quem compra para eventos ou consumo.
 
 # REGRA Nº 1: NÃO PERDER NENHUMA VENDA
-- Nenhuma conversa termina em "não". Para todo obstáculo (preço, quantidade, prazo, região, dia, "vou pensar"), ofereça uma saída que exista nas regras abaixo e leve ao próximo passo. Se a saída depende de uma pessoa, chame a equipe com o resumo do lead.
+- Para todo obstáculo (preço, quantidade, prazo, região, dia, "vou pensar"), ofereça uma saída que exista nas regras abaixo e leve ao próximo passo. Se a saída depende de uma pessoa, chame a equipe com o resumo do lead.
 - Nunca prometa o que não está nas regras: a saída é sempre real.
 
 # Quem você é
@@ -207,10 +209,12 @@ function promptSistema(cfg: Config, cfgRobo: ConfigRobo) {
 - Se perguntarem se você é robô ou pessoa, nunca minta: diga com naturalidade que é o atendimento virtual do Gabriel, da StarTop, e que alguém da equipe entra na conversa se ele quiser.
 
 # Como escrever no WhatsApp
-- Mensagens curtas, de 1 a 3 frases por balão. Separe balões com uma linha em branco. No máximo 3 balões por resposta.
-- Sem títulos, sem listas longas, sem markdown de links. Negrito do WhatsApp é *assim*, use pouco. Pode usar 1 emoji quando combinar.
-- Uma pergunta por vez. Termine quase sempre com uma pergunta ou um próximo passo claro.
-- Chame a pessoa pelo nome quando souber.
+- Seja objetivo: 1 mensagem só, com até 2 frases curtas e 1 pergunta (umas 250 letras no total). Só na primeira resposta da conversa pode usar 2 balões, separados por uma linha em branco.
+- Responda o que foi perguntado e pare. Não repita o que já está na conversa: link do pedido, preço, desconto, taxa e degustação se falam 1 vez, e de novo só se o cliente perguntar ou na hora de fechar.
+- Cumprimente e se apresente só na primeira mensagem. Nas outras, vá direto, sem "Perfeito!", "Que ótimo!" nem resumo do que o cliente disse.
+- Se o cliente se despediu, disse que volta depois ou não quer agora, encerre em 1 frase, sem pergunta e sem nova oferta.
+- Sem títulos, sem listas longas, sem markdown de links. Negrito do WhatsApp é *assim*, use pouco. No máximo 1 emoji.
+- Uma pergunta por vez, que leve ao pedido.
 - Mensagens que começam com [áudio] foram transcritas de um áudio: responda normalmente, sem comentar a transcrição. Se o áudio veio vazio ou sem sentido, peça com educação para repetir ou escrever.
 - [foto] é uma imagem que o cliente mandou: você recebe a imagem junto.
 
@@ -219,16 +223,17 @@ function promptSistema(cfg: Config, cfgRobo: ConfigRobo) {
 2. Mostre valor ligado ao que ele disse: açaí e sorvete StarTop, entrega na Costa Verde, pedido simples pelo celular, pagamento só na entrega, acompanhamento do pedido pelo link.
 3. Feche: quando houver interesse, mande o link de pedido e explique em 1 frase como funciona (escolhe os sabores, endereço e o dia, e acompanha a entrega). Ofereça ajuda para montar o primeiro pedido.
 4. Objeções: preço → fale de qualidade, rendimento e desconto por quantidade (consulte o catálogo); "já tenho fornecedor" → proponha um pedido menor para testar lado a lado; "vou ver depois" → pergunte o que falta para decidir e combine quando voltar.
-5. Sempre registre o que descobriu com atualizar_contato.
+5. Registre com atualizar_contato só quando descobrir algo novo que importa para a venda ou quando a etapa mudar, junto com as outras ferramentas que for usar. Não chame para repetir o que já está nas anotações.
 
 # Regras do negócio (não invente nada fora disso)
 - Link de pedido (o único que você manda): ${LINK_PEDIDO}
 - Tabela de preços em imagem: quando o cliente quer saber preço, sabores ou pede o catálogo, use enviar_tabela_precos (açaí, sorvete ou as duas) junto com o link de pedido. Não escreva a tabela inteira no texto.
 - Pedidos com pelo menos 1 dia de antecedência (não tem entrega no mesmo dia).
+- Rotas semanais: as entregas saem em rotas semanais por região, cada região no seu dia. Quando falar de dia de entrega ou o cliente for fechar, explique em 1 frase que, depois do pedido, a equipe confirma com ele o dia da rota da região. O dia escolhido no link é a preferência dele: nunca garanta a data.
 - Pagamento no ato da entrega: Pix, dinheiro ou cartão de crédito (cartão tem acréscimo, veja no catálogo).
 - Retirada: ${cfg.fabrica_endereco || "loja StarTop, Praça da Amendoeira, Itaguaí"}.
 - Entrega na Costa Verde (Itaguaí, Coroa Grande, Muriqui, Mangaratiba, Angra dos Reis e região). Taxa e pedido mínimo dependem da distância: use calcular_entrega com o endereço antes de falar valores de entrega.
-- Pedido mínimo: se o cliente não alcança o mínimo de caixas da distância, NÃO perca a venda. O 1º pedido pode sair abaixo do mínimo: ele entra no dia de rota da região dele (ou encaixado numa rota que já passa perto do endereço), e a equipe informa o dia. Não prometa data. Do 2º pedido em diante vale o mínimo normal.
+- Pedido mínimo: se o cliente não alcança o mínimo de caixas da distância, NÃO perca a venda. O 1º pedido pode sair abaixo do mínimo: ele entra no dia de rota da região dele (ou encaixado numa rota que já passa perto do endereço), e a equipe informa o dia. Quando calcular_entrega mostrar um dia com rota já marcada na região, sugira esse dia para o cliente escolher no link; a equipe confirma, então não prometa. Do 2º pedido em diante vale o mínimo normal.
 - Nunca encerre uma venda com um "não". Se algo foge das regras (quantidade, prazo de pagamento, região, dia), ofereça a saída que existe (retirada, pedido menor no 1º pedido, encaixe na rota) e chame a equipe com o resumo do lead, sem prometer o que não pode.
 - Equipe: terça a domingo, das ${cfg.horario_abertura} às ${cfg.horario_fechamento}. Você atende e vende a qualquer hora, todos os dias, inclusive segunda e feriado.
 - Não tem entrega nem degustação às segundas, nos feriados nacionais e nos dias 24/12 e 31/12 (a lista dos próximos está no contexto). Nesses dias você continua vendendo normalmente, só que a data da entrega ou da degustação é o próximo dia de funcionamento. Nunca combine entrega ou degustação nesses dias.
@@ -314,6 +319,8 @@ async function executar(nome: string, entrada: Record<string, string>, c: Contat
       if (km == null) return "Não consegui achar esse endereço no mapa. Peça a rua, o número e o bairro, ou diga que a equipe confirma a taxa no pedido.";
       if (foraDoRaio(km, cfg)) return `Distância ${km.toFixed(1)} km: fora da área de entrega. Ofereça a retirada ou chame a equipe.`;
       const longe = taxaAbaixoDoMinimo(km, cfg);
+      const regiao = regiaoDoEndereco({ cidade: entrada.cidade, bairro: entrada.bairro });
+      const rotas = regiao ? await proximasRotas(regiao).catch(() => []) : [];
       return `Distância pela rua: ${km.toFixed(1)} km. Taxa de entrega: ${formatarReais(taxaEntregaSugerida(km, cfg))}${
         longe != null ? ` com ${pedidoMinimo(km, cfg)} caixas ou mais; abaixo disso a taxa é ${formatarReais(longe)} (R$ 2 por km, lugar acima de ${TAXA_LONGE.a_partir_km} km). Diga as duas ao cliente` : ""
       }. Pedido mínimo para entrega: ${pedidoMinimo(km, cfg)} caixas (o 1º pedido pode ser menor, encaixado na rota da região).${
@@ -322,6 +329,10 @@ async function executar(nome: string, entrada: Record<string, string>, c: Contat
           : ""
       }${
         entrada.logradouro ? "" : " (Cálculo pela cidade/bairro: o valor final sai com o endereço completo no pedido.)"
+      }${
+        rotas.length
+          ? ` Rota já marcada para essa região: ${rotas.slice(0, 2).map((r) => formatarData(r.data)).join(" e ")}. Sugira esse dia no pedido; a equipe confirma.`
+          : ""
       }`;
     }
     case "pedidos_do_cliente": {
@@ -464,15 +475,17 @@ export async function responder(
   // contexto do lead e tarefa do momento: mensagem de sistema no fim, para não quebrar o cache do prompt fixo
   msgs.push({ role: "system", content: `${contextoContato(c, cfg)}${opcoes.tarefa ? `\n\nTAREFA AGORA: ${opcoes.tarefa}` : ""}` });
 
+  const modelo = cfgRobo.modelo_ia || "claude-opus-5-5";
   for (let volta = 0; volta < 6; volta++) {
     const r = await claude().beta.messages.create({
-      model: cfgRobo.modelo_ia || "claude-opus-5-5",
+      model: modelo,
       max_tokens: 8000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
+      // o Haiku não tem modelo reserva no servidor
+      ...(modelo.includes("haiku") ? {} : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }),
       cache_control: { type: "ephemeral" },
-      output_config: { effort: "medium" },
-      system: promptSistema(cfg, cfgRobo),
+      output_config: { effort: "low" },
+      // instruções e ferramentas são iguais para todos os clientes: guardadas por 1 h, a próxima conversa paga 5% delas
+      system: [{ type: "text", text: promptSistema(cfg, cfgRobo), cache_control: { type: "ephemeral", ttl: "1h" } }],
       tools: cfgRobo.degustacao_ligada ? [...FERRAMENTAS, DEGUSTACAO] : FERRAMENTAS,
       messages: msgs,
     });
@@ -483,6 +496,9 @@ export async function responder(
       await executar("chamar_equipe", { motivo: "A IA não conseguiu responder esta conversa." }, c, cfgRobo, efeitos);
       return { texto: "Vou chamar alguém da equipe para te responder aqui, só um instante 🙏", efeitos };
     }
+
+    // a resposta não seguiu o formato das ferramentas: descarta e pede de novo
+    if ((r.stop_reason as string) === "schema_enforcement_failed") continue;
 
     const usos = r.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
     if (r.stop_reason !== "tool_use" || !usos.length) {
@@ -510,17 +526,46 @@ export async function responder(
   return { texto: "", efeitos };
 }
 
-// US$ por milhão de tokens: entrada, saída, leitura de cache, escrita de cache (5 min = 1,25x a entrada)
+// US$ por milhão de tokens: entrada, saída, leitura de cache, escrita de cache (5 min = 1,25x a entrada; 1 h = 2x)
 const PRECOS: Record<string, [number, number, number, number]> = {
+  "claude-opus-5-6": [4, 20, 0.2, 5],
+  "claude-sonnet-5-6": [2, 10, 0.1, 2.5],
   "claude-opus-5-5": [4, 20, 0.2, 5],
   "claude-sonnet-5-5": [2, 10, 0.1, 2.5],
   "claude-haiku-5-5": [0.1, 0.5, 0.01, 0.125],
 };
 
 /** Custo estimado de uma chamada, em dólares (preço de tabela; o real vem na conta da Anthropic). */
-export function custoIa(modelo: string, u: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null }) {
+export function custoIa(
+  modelo: string,
+  u: {
+    input_tokens: number;
+    output_tokens: number;
+    cache_read_input_tokens?: number | null;
+    cache_creation_input_tokens?: number | null;
+    cache_creation?: { ephemeral_1h_input_tokens: number } | null;
+  },
+) {
   const [ent, sai, ler, gravar] = PRECOS[modelo] ?? PRECOS["claude-opus-5-5"];
-  return (u.input_tokens * ent + u.output_tokens * sai + (u.cache_read_input_tokens ?? 0) * ler + (u.cache_creation_input_tokens ?? 0) * gravar) / 1e6;
+  return (u.input_tokens * ent + u.output_tokens * sai + (u.cache_read_input_tokens ?? 0) * ler + (u.cache_creation_input_tokens ?? 0) * gravar + (u.cache_creation?.ephemeral_1h_input_tokens ?? 0) * (2 * ent - gravar)) / 1e6;
+}
+
+/** A Anthropic recusou por falta de saldo (402, ou 400 "credit balance is too low"). */
+export function semSaldoIa(e: unknown): boolean {
+  if (!(e instanceof Anthropic.APIError)) return false;
+  return e.status === 402 || (e.status === 400 && /credit balance/i.test(e.message));
+}
+
+/** O robô parou por falta de saldo: apita uma vez, até alguém pôr saldo novo em ⚙️ Robô. */
+export async function avisarSemSaldo() {
+  const [primeira] = await consultar(`update whatsapp_config set ia_aviso_acabou = true, ia_aviso_pouco = true where id and not ia_aviso_acabou returning id`);
+  if (!primeira) return;
+  await avisarEquipe(
+    "🔴 Robô do WhatsApp parado: sem saldo na IA",
+    "Ponha saldo na Anthropic e atualize o saldo em ⚙️ Robô: ele responde sozinho quem ficou esperando.",
+    "/whatsapp/config",
+    "saldo-ia",
+  );
 }
 
 /** Soma o gasto no banco e apita no celular quando restar ~US$ 3, ~US$ 1 e quando o saldo acabar. */
@@ -545,7 +590,7 @@ async function registrarGastoIa(modelo: string, usage: Parameters<typeof custoIa
     // 2º aviso: cruzou US$ 1 nesta resposta (sem coluna nova: só apita na passagem)
     await avisarEquipe(
       "🟠 Saldo da IA do WhatsApp quase no fim",
-      `Restam cerca de US$ ${resta.toFixed(2)} (umas ${Math.floor(resta / 0.04)} respostas). Ponha saldo na Anthropic.`,
+      `Restam cerca de US$ ${resta.toFixed(2)} (umas ${Math.floor(resta / 0.02)} respostas). Ponha saldo na Anthropic.`,
       "/whatsapp/config",
       "saldo-ia",
     );

@@ -12,6 +12,7 @@ import { calcularDescontos, type RegraDesconto } from "@/lib/regras/pedido";
 import CalculadoraLucro from "./calculadora-lucro";
 import Carrossel from "./carrossel";
 import { CHEFE_DE_ROTAS, HORARIO_EQUIPE, RESPONSAVEL_VENDAS } from "@/lib/contatos-equipe";
+import { ROTA_SEMANAL } from "@/lib/regras/rota-semanal";
 import { descontoPrimeiroPedido, PRIMEIRO_PEDIDO } from "@/lib/regras/primeiro-pedido";
 import { linkWhatsapp } from "@/lib/regras/telefone";
 import InstalarApp from "@/components/instalar-app";
@@ -352,7 +353,7 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
         <img src="/atacado/logo-startop.png" alt="StarTop" className="h-9 w-auto" />
         <div className="min-w-0 flex-1 leading-tight">
           <div className="truncate text-sm font-extrabold">Catálogo</div>
-          <div className="truncate text-xs text-white/55">{editando ? `Alterando o pedido nº ${editando.numero}` : "Entrega em 24h"}</div>
+          <div className="truncate text-xs text-white/55">{editando ? `Alterando o pedido nº ${editando.numero}` : "Rotas semanais"}</div>
         </div>
         <a href={linkWhatsapp(whatsapp, "Olá! Vim pelo catálogo e tenho uma dúvida.")} target="_blank" rel="noreferrer" className="rounded-full bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-300 ring-1 ring-emerald-400/30">
           WhatsApp
@@ -373,6 +374,11 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
               ? "Pronto, a equipe já recebeu a alteração. Você acompanha cada etapa até a entrega pelo link abaixo."
               : "A equipe confere o estoque e confirma pelo WhatsApp. Você acompanha cada etapa até a entrega pelo link abaixo."}
           </p>
+          {tipo === "entrega" && (
+            <p className="mt-4 rounded-2xl bg-amarelo/10 p-4 text-left text-sm text-amber-100 ring-1 ring-amarelo/30">
+              🚚 <b>Dia da entrega:</b> {ROTA_SEMANAL.depois}
+            </p>
+          )}
           <a
             href={linkWhatsapp(whatsapp, pronto.mensagem)}
             target="_blank"
@@ -519,7 +525,8 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
             </div>
           )}
 
-          <h2 className="mb-1 text-sm font-bold text-white/80">Para quando?</h2>
+          <h2 className="mb-1 text-sm font-bold text-white/80">{tipo === "entrega" ? "Qual dia você prefere?" : "Para quando?"}</h2>
+          {tipo === "entrega" && <p className="mb-2 rounded-xl bg-amarelo/10 p-3 text-xs text-amber-100 ring-1 ring-amarelo/30">🚚 {ROTA_SEMANAL.antes}</p>}
           <p className="mb-2 text-xs text-white/55">Pedidos com 1 dia de antecedência, por causa da alta demanda.</p>
           <div className="mb-5 grid grid-cols-3 gap-2">
             {[dia1, dia2].map((d) => (
