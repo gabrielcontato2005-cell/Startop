@@ -9,6 +9,7 @@ import { formatarReais } from "@/lib/regras/dinheiro";
 import { hojeSP, somarDias } from "@/lib/regras/horario";
 import { variacao } from "@/lib/regras/trafego";
 import { exigirUsuario } from "@/lib/sessao";
+import CartaoRobo from "./cartao-robo";
 
 type PedidoDia = { id: string; numero: number; nome_loja: string; tipo: string; hora: string | null; status: string; total_caixas: number; total_centavos: number };
 type Resumo = { pedidos: number; caixas: number; faturamento: number; lucro: number };
@@ -107,6 +108,7 @@ export default async function Inicio() {
             </InstalarApp>
           </div>
         )}
+        {u.perfil !== "entregador" && <CartaoRobo />}
         <Bloco titulo="Entregas e retiradas de hoje" direita={separacao}>
           <ListaDoDia pedidos={pedidos} />
         </Bloco>
@@ -208,6 +210,7 @@ export default async function Inicio() {
           <AtivarApito />
         </InstalarApp>
       </div>
+      <CartaoRobo dono />
 
       <FaixaKpi>
         <Kpi
