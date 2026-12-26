@@ -9,6 +9,7 @@ import { cidadeParaMapa, ehRegiao, nomeRegiao, pontoNaRegiao, ORDEM_REGIOES, est
 import { horariosDeChegada, linkNavegar, linksGoogleMaps, ordenarParadas, trechosEstimados, type Ponto, type Trecho } from "@/lib/regras/rota-dia";
 import { formatarWhatsapp, linkWhatsapp } from "@/lib/regras/telefone";
 import { localizarEndereco, textoEndereco, trechosPelaRua, type Endereco } from "@/lib/rota";
+import { resumoDaRota, rotasMontadas } from "@/lib/rotas-regiao";
 import { exigirUsuario } from "@/lib/sessao";
 import { BotaoAvancar } from "../pedidos/botoes-status";
 import { marcarDegustacaoFeita } from "./acoes";
@@ -271,7 +272,8 @@ export default async function Rotas({ searchParams }: PageProps<"/rotas">) {
       ? { lat: Number(cfg.fabrica_lat), lng: Number(cfg.fabrica_lng) }
       : await localizarEndereco({ logradouro: cfg.fabrica_endereco, cidade: "Itaguaí", uf: "RJ", cep: cfg.fabrica_cep ?? "" });
 
-  const [todas, atrasadas] = await Promise.all([lerParadas(data, tipo, dono), lerAtrasadas(hoje)]);
+  const [todas, atrasadas, montadas] = await Promise.all([lerParadas(data, tipo, dono), lerAtrasadas(hoje), rotasMontadas(hoje, somarDias(hoje, 14))]);
+  const diasMontados = [...new Set(montadas.map((r) => r.data))];
   // cada região é uma rota; ?regiao=mangaratiba,angra junta duas no mesmo dia
   const comParada = ORDEM_REGIOES.filter((r) => todas.some((p) => p.regiao === r));
   const pedidas = typeof sp.regiao === "string" ? sp.regiao.split(",").filter(ehRegiao) : [];
@@ -371,6 +373,33 @@ export default async function Rotas({ searchParams }: PageProps<"/rotas">) {
         ]}
         ativo={tipo}
       />
+
+      {diasMontados.length > 0 && (
+        <details open className="mb-4 rounded-2xl bg-white/[0.04] p-4 ring-1 ring-white/10">
+          <summary className="cursor-pointer font-bold">🗓️ Rotas montadas com os pedidos que entraram</summary>
+          <div className="mt-2 divide-y divide-white/5 text-sm">
+            {diasMontados.map((d) => (
+              <div key={d} className="py-2">
+                <div className="font-semibold text-amarelo">
+                  {d === hoje ? "Hoje" : d === somarDias(hoje, 1) ? "Amanhã" : ""} {formatarData(d).slice(0, 5)}
+                  {motivoSemEntrega(d) && <span className="text-orange-200"> · sem entrega ({motivoSemEntrega(d)}): remarque</span>}
+                </div>
+                {montadas
+                  .filter((r) => r.data === d)
+                  .map((r) => (
+                    <Link key={r.regiao} href={`/rotas?${new URLSearchParams({ data: d, tipo: "juntos", regiao: r.regiao })}`} className="flex justify-between gap-3 py-1.5">
+                      <span className="min-w-0">
+                        {resumoDaRota(r)}
+                        {r.bairros.length > 0 && <span className="block truncate text-white/50">{r.bairros.join(", ")}</span>}
+                      </span>
+                      <span className="whitespace-nowrap text-white/60">{formatarReais(r.total)} →</span>
+                    </Link>
+                  ))}
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
 
       {comParada.length > 1 && (
         <Abas

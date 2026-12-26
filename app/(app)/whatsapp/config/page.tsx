@@ -2,9 +2,11 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { AreaTexto, Aviso, Botao, Campo, Cartao, Pagina, Secao } from "@/components/ui";
 import { exigirDono } from "@/lib/sessao";
-import { lerConfigWhatsapp } from "@/lib/whatsapp/processar";
-import { salvarConfigWhatsapp } from "../acoes";
+import { contarEsperando, lerConfigWhatsapp } from "@/lib/whatsapp/processar";
+import { responderQuemEspera, salvarConfigWhatsapp } from "../acoes";
 
+// "Responder quem está esperando" continua depois da página abrir
+export const maxDuration = 300;
 export const metadata = { title: "Robô do WhatsApp" };
 
 const VARIAVEIS: { nome: string; para: string; obrigatoria: boolean }[] = [
@@ -30,7 +32,7 @@ const MODELOS_SUGERIDOS = [
 export default async function ConfigRobo({ searchParams }: PageProps<"/whatsapp/config">) {
   await exigirDono();
   const sp = await searchParams;
-  const cfg = await lerConfigWhatsapp();
+  const [cfg, esperando] = await Promise.all([lerConfigWhatsapp(), contarEsperando()]);
   const h = await headers();
   const site = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("host") ?? ""}`;
 
@@ -48,6 +50,22 @@ export default async function ConfigRobo({ searchParams }: PageProps<"/whatsapp/
         <div className="mb-3">
           <Aviso tipo="ok">Salvo.</Aviso>
         </div>
+      )}
+      {sp.respondendo ? (
+        <div className="mb-3">
+          <Aviso tipo="ok">O robô está respondendo quem estava esperando. Acompanhe em WhatsApp.</Aviso>
+        </div>
+      ) : (
+        esperando > 0 && (
+          <Cartao className="mb-3 space-y-2">
+            <p className="text-sm">
+              <b>{esperando === 1 ? "1 cliente escreveu" : `${esperando} clientes escreveram`}</b> nas últimas 23 h e o robô não respondeu. Se faltou saldo na IA, ponha o saldo primeiro.
+            </p>
+            <form action={responderQuemEspera}>
+              <Botao>Responder quem está esperando</Botao>
+            </form>
+          </Cartao>
+        )
       )}
       <form action={salvarConfigWhatsapp}>
         <Secao titulo="Ligar">
@@ -152,7 +170,7 @@ export default async function ConfigRobo({ searchParams }: PageProps<"/whatsapp/
               <Campo rotulo="Modelo para quem veio do formulário" name="modelo_formulario" defaultValue={cfg.modelo_formulario} />
               <Campo rotulo="Idioma dos modelos" name="modelo_idioma" defaultValue={cfg.modelo_idioma} />
             </div>
-            <Campo rotulo="Modelo de IA" name="modelo_ia" defaultValue={cfg.modelo_ia} dica="claude-opus-5-5 (melhor), claude-sonnet-5-5 (metade do preço) ou claude-haiku-5-5 (o mais barato)." />
+            <Campo rotulo="Modelo de IA" name="modelo_ia" defaultValue={cfg.modelo_ia} dica="claude-opus-5-5 (melhor), claude-sonnet-5-6 (metade do preço) ou claude-haiku-5-5 (o mais barato)." />
           </Cartao>
         </Secao>
         <Botao grande className="mb-6 w-full">
