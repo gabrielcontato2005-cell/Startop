@@ -88,4 +88,19 @@ describe.skipIf(!URL)("degustação: o robô anota, a equipe marca o dia", () =>
     expect((await lista())[0]).toMatchObject({ status: "confirmada", data: dia, periodo: "tarde" });
     expect(falso.enviados[0]).toContain(`${dia.slice(8)}/${dia.slice(5, 7)} às 15h`);
   });
+
+  it("dor marcada no formulário chega ao vendedor, e a regra é diagnosticar antes do preço", async () => {
+    const lead = (
+      await c.query(
+        `insert into leads_atacado (nome, whatsapp, pontuacao, temperatura, rota, respostas) values ('Inove Teste', '5521900000019', 60, 'quente', 'whatsapp', '{"loja":"funcionando","problemas":["atraso","falta"]}') returning id`,
+      )
+    ).rows[0].id;
+    await c.query(`update whatsapp_contatos set lead_atacado_id = $2 where id = $1`, [contato, lead]);
+    await conversar("");
+    const pedido = falso.criar.mock.calls[0][0];
+    expect(pedido.messages.findLast((m: { role: string }) => m.role === "system").content).toContain("Dor com fornecedor: Entrega atrasa e a loja fica sem produto, Falta sabor");
+    expect(pedido.system[0].text).toContain("primeiro a dor, depois o preço");
+    expect((await c.query(`select status from leads_atacado where id = $1`, [lead])).rows[0].status).toBe("degustacao");
+    await c.query(`delete from leads_atacado where id = $1`, [lead]);
+  });
 });

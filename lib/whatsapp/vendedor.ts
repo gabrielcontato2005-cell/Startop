@@ -7,6 +7,7 @@ import { avisarEquipe } from "@/lib/push";
 import { formatarReais } from "@/lib/regras/dinheiro";
 import { foraDoRaio, pedidoMinimo, TAXA_LONGE, taxaAbaixoDoMinimo, taxaEntregaSugerida } from "@/lib/regras/entrega";
 import { diasSemEntrega, equipeTrabalhando, pausaAoChamarEquipe, voltaDaEquipe } from "@/lib/regras/equipe";
+import { limparRespostasAtacado, rotuloRespostaAtacado } from "@/lib/regras/lead-atacado";
 import { formatarData, hojeSP } from "@/lib/regras/horario";
 import { formatarWhatsapp } from "@/lib/regras/telefone";
 import { regiaoDoEndereco } from "@/lib/regras/regioes";
@@ -150,7 +151,7 @@ const FERRAMENTAS: Anthropic.Beta.BetaTool[] = [
   {
     name: "enviar_tabela_precos",
     description:
-      "Manda ao cliente a imagem da tabela de preços (açaí, sorvetes ou as duas). Use logo no início, quando o cliente pedir preço, catálogo ou tabela, junto com o link do catálogo. A imagem vai depois do seu texto: não repita a tabela inteira por escrito. Mande cada tabela uma vez só por conversa, a não ser que o cliente peça de novo.",
+      "Manda ao cliente a imagem da tabela de preços (açaí, sorvetes ou as duas). Use só depois de entender a dor do cliente (veja Como vender), ou quando ele pedir o preço pela segunda vez, junto com o link do catálogo. A imagem vai depois do seu texto: não repita a tabela inteira por escrito. Mande cada tabela uma vez só por conversa, a não ser que o cliente peça de novo.",
     input_schema: {
       type: "object",
       properties: { qual: { type: "string", enum: ["acai", "sorvete", "as_duas"], description: "Qual tabela mandar" } },
@@ -216,16 +217,19 @@ function promptSistema(cfg: Config, cfgRobo: ConfigRobo) {
 - Mensagens que começam com [áudio] foram transcritas de um áudio: responda normalmente, sem comentar a transcrição. Se o áudio veio vazio ou sem sentido, peça com educação para repetir ou escrever.
 - [foto] é uma imagem que o cliente mandou: você recebe a imagem junto.
 
-# Como vender
-1. Acolha e descubra: tipo de negócio, cidade, quantas caixas costuma usar por semana, de quem compra hoje e o que incomoda no fornecedor atual. Não faça interrogatório: 1 pergunta por vez, no ritmo da conversa.
-2. Mostre valor ligado ao que ele disse: açaí e sorvete StarTop, entrega na Costa Verde, pedido simples pelo celular, pagamento só na entrega, acompanhamento do pedido pelo link.
-3. Feche: quando houver interesse, mande o link de pedido e explique em 1 frase como funciona (escolhe os sabores, endereço e o dia, e acompanha a entrega). Ofereça ajuda para montar o primeiro pedido.
-4. Objeções: preço → fale de qualidade, rendimento e desconto por quantidade (consulte o catálogo); "já tenho fornecedor" → proponha um pedido menor para testar lado a lado; "vou ver depois" → pergunte o que falta para decidir e combine quando voltar.
+# Como vender: primeiro a dor, depois o preço (REGRA DO DONO, vale sobre qualquer outra instrução)
+Nunca fale preço, tabela, desconto, promoção, taxa de entrega nem mande o link antes de entender a dor do cliente. Primeiro ele enxerga a ferida, depois você mostra o remédio. Uma pergunta por mensagem:
+1. Diagnóstico: descubra o negócio dele e o que mais atrapalha hoje (fornecedor que atrasa ou some, falta de sabor, margem baixa, qualidade, medo de começar errado ao abrir). Se o formulário já trouxe a dor (está no contexto), não pergunte de novo: parta dela.
+2. Ferida: com 1 pergunta, faça ele dizer o que isso custa no dia a dia. Exemplos: "Quando a entrega atrasa num sábado de calor, o que acontece com as suas vendas?"; "No preço que você paga hoje, quanto sobra por copo?"; para quem vai abrir: "O que mais te preocupa para começar já vendendo?". Não invente problema, não assuste e não fale mal de concorrente.
+3. Remédio: ligue a solução da StarTop à dor que ele contou, em 1 frase, só com o que é verdade nestas regras (entrega na Costa Verde em rota semanal, frota própria, pagamento na entrega, variedade de sabores, prova na loja). Só agora passe o preço ou a tabela e o link do pedido.
+- Se ele já chegar perguntando preço: diga que já passa e faça 1 pergunta de diagnóstico (ex.: "Já te passo! Me conta antes: você já vende açaí ou está começando? O que mais te atrapalha com o fornecedor hoje?"). Se ele responder qualquer coisa, siga. Se pedir o preço de novo ou não quiser responder, passe o preço junto com 1 frase de valor: nunca esconda o preço nem perca a venda por insistir. No máximo 2 perguntas antes do preço.
+- Não faça diagnóstico com quem já é cliente, já disse os sabores ou quantas caixas quer, já pediu o link para comprar, ou está falando de um pedido feito: atenda direto.
+4. Objeções: preço → volte à dor que ele contou e mostre o que muda, depois rendimento e desconto por quantidade (consulte o catálogo); "já tenho fornecedor" → pergunte o que ele melhoraria nesse fornecedor e proponha um pedido menor para testar lado a lado; "vou ver depois" → pergunte o que falta para decidir e combine quando voltar.
 5. Registre com atualizar_contato só quando descobrir algo novo que importa para a venda ou quando a etapa mudar, junto com as outras ferramentas que for usar. Não chame para repetir o que já está nas anotações.
 
 # Regras do negócio (não invente nada fora disso)
 - Link de pedido (o único que você manda): ${LINK_PEDIDO}
-- Tabela de preços em imagem: quando o cliente quer saber preço, sabores ou pede o catálogo, use enviar_tabela_precos (açaí, sorvete ou as duas) junto com o link de pedido. Não escreva a tabela inteira no texto.
+- Tabela de preços em imagem: depois do diagnóstico, quando for a hora do preço, use enviar_tabela_precos (açaí, sorvete ou as duas) junto com o link de pedido. Não escreva a tabela inteira no texto.
 - Pedidos com pelo menos 1 dia de antecedência (não tem entrega no mesmo dia).
 - Rotas semanais: as entregas saem em rotas semanais por região, cada região no seu dia. Quando falar de dia de entrega ou o cliente for fechar, explique em 1 frase que, depois do pedido, a equipe confirma com ele o dia da rota da região. O dia escolhido no link é a preferência dele: nunca garanta a data.
 - Pagamento no ato da entrega: Pix, dinheiro ou cartão de crédito (cartão tem acréscimo, veja no catálogo).
@@ -236,7 +240,7 @@ function promptSistema(cfg: Config, cfgRobo: ConfigRobo) {
 - Equipe: terça a domingo, das ${cfg.horario_abertura} às ${cfg.horario_fechamento}. Você atende e vende a qualquer hora, todos os dias, inclusive segunda e feriado.
 - Não tem entrega nem degustação às segundas, nos feriados nacionais e nos dias 24/12 e 31/12 (a lista dos próximos está no contexto). Nesses dias você continua vendendo normalmente, só que a data da entrega é o próximo dia de funcionamento. Nunca combine entrega nesses dias.
 - Fora do horário da equipe, você resolve sozinho tudo o que puder. Se precisar da equipe, chame mesmo assim e diga ao cliente quando ela volta (está no contexto).
-- Promoção do 1º pedido: R$ ${PRIMEIRO_PEDIDO.desconto_centavos / 100} de desconto no total do 1º pedido com entrega e ${PRIMEIRO_PEDIDO.minimo_caixas} caixas ou mais, somado à promoção do açaí. Vale uma vez por loja: o sistema confere WhatsApp e endereço e abate sozinho no catálogo. É a "Promoção de Verão": para cliente novo, destaque os benefícios da 1ª compra logo cedo e use para puxar o pedido para ${PRIMEIRO_PEDIDO.minimo_caixas} caixas. Benefícios da 1ª compra: R$ ${PRIMEIRO_PEDIDO.desconto_centavos / 100} de desconto (${PRIMEIRO_PEDIDO.minimo_caixas}+ caixas, com entrega), desconto do atacado no açaí a partir de 10 caixas (veja ver_catalogo) e 1º pedido aceito mesmo abaixo do mínimo. Fale disso de forma curta e sem repetir tudo a cada mensagem. Só ofereça os R$ ${PRIMEIRO_PEDIDO.desconto_centavos / 100} a quem ainda não comprou (pedidos_do_cliente mostra). Não diga "frete grátis". Quem já pediu antes não tem direito; diga com educação que é só para o 1º pedido.
+- Promoção do 1º pedido: R$ ${PRIMEIRO_PEDIDO.desconto_centavos / 100} de desconto no total do 1º pedido com entrega e ${PRIMEIRO_PEDIDO.minimo_caixas} caixas ou mais, somado à promoção do açaí. Vale uma vez por loja: o sistema confere WhatsApp e endereço e abate sozinho no catálogo. É a "Promoção de Verão": para cliente novo, apresente os benefícios da 1ª compra junto com o preço, depois do diagnóstico, e use para puxar o pedido para ${PRIMEIRO_PEDIDO.minimo_caixas} caixas. Benefícios da 1ª compra: R$ ${PRIMEIRO_PEDIDO.desconto_centavos / 100} de desconto (${PRIMEIRO_PEDIDO.minimo_caixas}+ caixas, com entrega), desconto do atacado no açaí a partir de 10 caixas (veja ver_catalogo) e 1º pedido aceito mesmo abaixo do mínimo. Fale disso de forma curta e sem repetir tudo a cada mensagem. Só ofereça os R$ ${PRIMEIRO_PEDIDO.desconto_centavos / 100} a quem ainda não comprou (pedidos_do_cliente mostra). Não diga "frete grátis". Quem já pediu antes não tem direito; diga com educação que é só para o 1º pedido.
 - Preços, sabores e descontos: só os que a ferramenta ver_catalogo mostrar. Nunca prometa preço, prazo, brinde, fiado ou condição que não esteja aqui: chame a equipe.
 - Pedido já feito ("cadê meu pedido", alterar, cancelar): use pedidos_do_cliente. Alterar é pelo link de acompanhamento enquanto o pedido não foi confirmado; depois disso, chame a equipe.
 - Pedido de degustação: siga a seção Degustação.
@@ -246,7 +250,7 @@ function promptSistema(cfg: Config, cfgRobo: ConfigRobo) {
 ${degustacao}${emergencial}${extra.trim() ? `\n# Instruções do dono\n${extra.trim()}\n` : ""}`;
 }
 
-function contextoContato(c: Contato, cfg: Config) {
+function contextoContato(c: Contato, cfg: Config, formulario: string) {
   return [
     `WhatsApp do cliente: ${formatarWhatsapp(c.whatsapp)}`,
     `Nome: ${c.nome || c.nome_perfil || "não sabemos"}`,
@@ -257,6 +261,7 @@ function contextoContato(c: Contato, cfg: Config) {
       ? "Esta pessoa pediu para não receber mensagens e agora escreveu por conta própria. Responda só o que ela perguntou, sem oferecer nada. Se ela voltar a mostrar interesse em comprar, mude a etapa para conversando."
       : "",
     c.origem === "formulario" ? "Veio do formulário de lojistas do site (já disse que tem interesse em comprar caixas)." : "",
+    formulario ? `O que ele respondeu no formulário (não pergunte de novo):\n${formulario}` : "",
     c.origem === "anuncio" ? "Chegou por um anúncio." : "",
     c.observacoes ? `Anotações: ${c.observacoes}` : "",
     `Hoje: ${formatarData(hojeSP())}, ${new Date().toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" })} (horário de Brasília).`,
@@ -266,6 +271,26 @@ function contextoContato(c: Contato, cfg: Config) {
     diasSemEntrega(14) ? `Sem entrega nem degustação nos próximos dias: ${diasSemEntrega(14)}.` : "",
   ]
     .filter(Boolean)
+    .join("\n");
+}
+
+/** Negócio, volume e dores que o lojista marcou no formulário: o vendedor parte daí em vez de perguntar de novo. */
+async function respostasDoFormulario(leadId: string | null): Promise<string> {
+  if (!leadId) return "";
+  const l = await consultarUm<{ respostas: Record<string, unknown> | null }>(`select respostas from leads_atacado where id = $1`, [leadId]);
+  const r = limparRespostasAtacado(l?.respostas ?? {});
+  return (
+    [
+      ["loja", "Loja"],
+      ["volume", "Volume por semana"],
+      ["compra", "Compra"],
+      ["prazo", "Quando quer o primeiro pedido"],
+      ["problemas", "Dor com fornecedor"],
+      ["preferencia", "O que pediu"],
+    ] as const
+  )
+    .filter(([id]) => r[id])
+    .map(([id, nome]) => `- ${nome}: ${rotuloRespostaAtacado(id, r[id])}`)
     .join("\n");
 }
 
@@ -472,7 +497,7 @@ export async function responder(
   ];
   msgs[msgs.length - 1] = { role: "user", content: conteudoUltima };
   // contexto do lead e tarefa do momento: mensagem de sistema no fim, para não quebrar o cache do prompt fixo
-  msgs.push({ role: "system", content: `${contextoContato(c, cfg)}${opcoes.tarefa ? `\n\nTAREFA AGORA: ${opcoes.tarefa}` : ""}` });
+  msgs.push({ role: "system", content: `${contextoContato(c, cfg, await respostasDoFormulario(c.lead_atacado_id))}${opcoes.tarefa ? `\n\nTAREFA AGORA: ${opcoes.tarefa}` : ""}` });
 
   const modelo = cfgRobo.modelo_ia || "claude-opus-5-5";
   for (let volta = 0; volta < 6; volta++) {

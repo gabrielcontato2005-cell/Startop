@@ -73,7 +73,7 @@ export async function rodarFollowup(agora = new Date()) {
         if (!cfg.robo_ligado || !iaConfigurada() || usosIa >= MAX_IA_POR_RODADA) continue;
         usosIa++;
         const { texto } = await responder(c, await lerHistorico(c.id), cfg, {
-          tarefa: `O cliente parou de responder. Escreva 1 mensagem curta de follow-up (este é o contato nº ${c.followups_enviados + 1}) que retome o assunto exato da conversa, traga um motivo novo para responder (benefício, pergunta fácil ou oferta de ajuda para montar o pedido) e termine com uma pergunta simples. Não repita mensagens anteriores e não pressione.`,
+          tarefa: `O cliente parou de responder. Escreva 1 mensagem curta de follow-up (este é o contato nº ${c.followups_enviados + 1}) que retome o assunto exato da conversa, traga um motivo novo para responder (benefício, pergunta fácil ou oferta de ajuda para montar o pedido) e termine com uma pergunta simples. Se ele ainda não contou o que mais atrapalha no negócio, pergunte isso em vez de falar de preço. Não repita mensagens anteriores e não pressione.`,
         });
         if (!texto) continue;
         await enviarESalvar(c.id, para, texto, "followup");
