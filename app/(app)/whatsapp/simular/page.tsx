@@ -22,7 +22,7 @@ export default async function Simular() {
   const mensagens = c
     ? await consultar<Mensagem>(`select id, direcao, autor, tipo, texto, criado_em, erro from whatsapp_mensagens where contato_id = $1 order by criado_em`, [c.id])
     : [];
-  const degustacoes = c ? await consultar<{ data: string; periodo: string; cidade: string }>(`select data, periodo, cidade from degustacoes where contato_id = $1`, [c.id]) : [];
+  const degustacoes = c ? await consultar<{ data: string | null; cidade: string }>(`select data, cidade from degustacoes where contato_id = $1`, [c.id]) : [];
 
   return (
     <Pagina titulo="🧪 Simular cliente" voltar="/whatsapp/config">
@@ -43,7 +43,7 @@ export default async function Simular() {
           {c.loja && ` · ${c.loja}`}
           {c.cidade && ` · ${c.cidade}`}
           {degustacoes.map((d, i) => (
-            <span key={i}> · 🍨 degustação {d.data} ({d.periodo}) {d.cidade}</span>
+            <span key={i}> · 🍨 degustação {d.data ?? "a agendar"} {d.cidade}</span>
           ))}
           {c.observacoes && <div className="mt-1 whitespace-pre-line">📝 {c.observacoes}</div>}
         </Cartao>
