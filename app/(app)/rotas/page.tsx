@@ -125,7 +125,7 @@ async function lerParadas(data: string, tipo: string, dono: boolean): Promise<Pa
       ? Promise.resolve([] as DegustacaoRota[])
       : consultar<DegustacaoRota>(
           `select id, nome, loja, whatsapp, endereco, cidade, periodo, status, observacoes, lat::float8 as lat, lng::float8 as lng
-             from degustacoes where data = $1 and status <> 'cancelada' order by periodo`,
+             from degustacoes where data = $1 and status in ('confirmada', 'feita') order by periodo`,
           [data],
         ),
   ]);

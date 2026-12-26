@@ -36,6 +36,7 @@ type Linha = {
   ultima: string | null;
   ultimo_texto: string | null;
   ultimo_autor: string | null;
+  degustacao: string | null;
 };
 
 export default async function Whatsapp({ searchParams }: PageProps<"/whatsapp">) {
@@ -54,7 +55,8 @@ export default async function Whatsapp({ searchParams }: PageProps<"/whatsapp">)
     consultar<Linha>(
       `select w.id, w.whatsapp, coalesce(w.nome, w.nome_perfil) as nome, w.loja, w.cidade, w.etapa, w.origem, w.robo_ativo,
               coalesce(w.robo_pausado_ate > now(), false) as pausado, w.nao_lidas, w.followups_enviados,
-              greatest(w.ultima_entrada_em, w.ultima_saida_em) as ultima, m.texto as ultimo_texto, m.autor as ultimo_autor
+              greatest(w.ultima_entrada_em, w.ultima_saida_em) as ultima, m.texto as ultimo_texto, m.autor as ultimo_autor,
+              (select status from degustacoes d where d.contato_id = w.id and d.status in ('pedida', 'confirmada') order by criado_em desc limit 1) as degustacao
          from whatsapp_contatos w
          left join lateral (select texto, autor from whatsapp_mensagens where contato_id = w.id order by criado_em desc limit 1) m on true
         where case $1
@@ -137,6 +139,7 @@ export default async function Whatsapp({ searchParams }: PageProps<"/whatsapp">)
                   <div className="flex shrink-0 flex-col items-end gap-1">
                     <span className="text-xs text-white/40">{formatarDataHora(c.ultima)}</span>
                     <div className="flex gap-1">
+                      {c.degustacao && <Etiqueta cor="bg-amarelo/15 text-amarelo">🍨 {c.degustacao === "pedida" ? "agendar" : "agendada"}</Etiqueta>}
                       {c.nao_lidas > 0 && <Etiqueta cor="bg-green-600 text-white">{c.nao_lidas}</Etiqueta>}
                       {(!c.robo_ativo || c.pausado) && <Etiqueta cor="bg-orange-400/15 text-orange-200">👤 equipe</Etiqueta>}
                       <Etiqueta cor={e.cor}>{e.nome}</Etiqueta>

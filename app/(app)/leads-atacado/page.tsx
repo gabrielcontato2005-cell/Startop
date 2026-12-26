@@ -40,7 +40,7 @@ const CORES = { quente: "bg-red-500/15 text-red-300", morno: "bg-amarelo/15 text
 const STATUS = [
   { valor: "novo", rotulo: "Novo" },
   { valor: "em_contato", rotulo: "Em contato" },
-  { valor: "degustacao", rotulo: "Degustação marcada" },
+  { valor: "degustacao", rotulo: "Quer degustação" },
   { valor: "fechado", rotulo: "Fechou" },
   { valor: "perdido", rotulo: "Perdido" },
 ];

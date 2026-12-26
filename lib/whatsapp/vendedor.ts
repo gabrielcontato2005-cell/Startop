@@ -7,8 +7,7 @@ import { avisarEquipe } from "@/lib/push";
 import { formatarReais } from "@/lib/regras/dinheiro";
 import { foraDoRaio, pedidoMinimo, TAXA_LONGE, taxaAbaixoDoMinimo, taxaEntregaSugerida } from "@/lib/regras/entrega";
 import { diasSemEntrega, equipeTrabalhando, pausaAoChamarEquipe, voltaDaEquipe } from "@/lib/regras/equipe";
-import { motivoSemEntrega, proximoDiaComEntrega } from "@/lib/regras/funcionamento";
-import { dataValida, formatarData, hojeSP, somarDias } from "@/lib/regras/horario";
+import { formatarData, hojeSP } from "@/lib/regras/horario";
 import { formatarWhatsapp } from "@/lib/regras/telefone";
 import { regiaoDoEndereco } from "@/lib/regras/regioes";
 import { distanciaAteCliente } from "@/lib/rota";
@@ -65,19 +64,17 @@ export function taxaEmergencial(km: number, faixas: FaixaEmergencial[]): number 
 const ETAPAS = ["conversando", "interessado", "negociando", "fechou", "perdido", "nao_incomodar"] as const;
 
 const DEGUSTACAO: Anthropic.Beta.BetaTool = {
-  name: "agendar_degustacao",
+  name: "anotar_degustacao",
   description:
-    "Anota o pedido de degustação do lojista para a equipe confirmar: dia, período e endereço da loja. Só chame depois de o cliente concordar com o dia e o período, e respeitando as regras de degustação.",
+    "Anota que o lojista quer degustação, com o endereço da loja, para a equipe entrar em contato e agendar. Não marca dia nem horário. Chame uma vez só, quando ele aceitar e passar o endereço.",
   input_schema: {
     type: "object",
     properties: {
-      data: { type: "string", description: "Dia no formato AAAA-MM-DD, de amanhã em diante" },
-      periodo: { type: "string", enum: ["manha", "tarde"] },
       endereco: { type: "string", description: "Rua, número e bairro da loja" },
       cidade: { type: "string" },
-      observacao: { type: "string", description: "O que provar, quem vai receber, ponto de referência; ou vazio" },
+      observacao: { type: "string", description: "Ponto de referência, o que quer provar e o dia ou horário que o cliente disse preferir, se ele falou por conta própria; ou vazio" },
     },
-    required: ["data", "periodo", "endereco", "cidade", "observacao"],
+    required: ["endereco", "cidade", "observacao"],
     additionalProperties: false,
   },
   strict: true,
@@ -165,7 +162,7 @@ const FERRAMENTAS: Anthropic.Beta.BetaTool[] = [
   {
     name: "chamar_equipe",
     description:
-      "Passa a conversa para uma pessoa da equipe e avisa no celular deles. Use quando: o cliente pedir para falar com uma pessoa; reclamação ou problema com pedido; pedido de fiado, prazo ou condição especial; degustação para agendar; pergunta que as ferramentas não respondem; ou qualquer dúvida em que errar custaria a venda. No horário da equipe, depois disso você fica em silêncio nesta conversa; fora do horário, continue atendendo.",
+      "Passa a conversa para uma pessoa da equipe e avisa no celular deles. Use quando: o cliente pedir para falar com uma pessoa; reclamação ou problema com pedido; pedido de fiado, prazo ou condição especial; pergunta que as ferramentas não respondem; ou qualquer dúvida em que errar custaria a venda. No horário da equipe, depois disso você fica em silêncio nesta conversa; fora do horário, continue atendendo.",
     input_schema: {
       type: "object",
       properties: { motivo: { type: "string", description: "O que a equipe precisa resolver, em uma frase" } },
@@ -182,8 +179,9 @@ function promptSistema(cfg: Config, cfgRobo: ConfigRobo) {
     ? `
 # Degustação
 - A StarTop leva o açaí e o sorvete para o lojista provar antes de comprar. Ofereça quando o lojista hesitar pela qualidade, disser que já tem fornecedor, ou estiver abrindo o negócio.
-- Regras da degustação: ${cfgRobo.degustacao_regras || "combine com a equipe"}
-- Para agendar: pergunte o dia e o período (manhã ou tarde) e o endereço da loja, confirme com o cliente e chame agendar_degustacao. Diga que a equipe confirma o horário por aqui. Nunca diga que já está confirmado.
+- Quem pode e como funciona (informação interna, não passe dias nem horários ao cliente): ${cfgRobo.degustacao_regras || "combine com a equipe"}
+- Você NÃO marca degustação: quem agenda é a equipe. Nunca ofereça, pergunte, sugira nem confirme dia, período ou horário, e nunca diga que tem vaga. Se o cliente quiser, peça só o endereço da loja, chame anotar_degustacao e diga: "Anotei aqui! Vamos agendar sua degustação e entraremos em contato para combinar o dia."
+- Se ele pedir um dia, anote como preferência e diga que a equipe entra em contato para combinar. Se nesta conversa um dia já tinha sido falado, explique que a equipe ainda vai entrar em contato para combinar o dia certo.
 `
     : "\n# Degustação\n- No momento não fazemos degustação. Se pedirem, chame a equipe.\n";
   const emergencial = cfgRobo.emergencial_ligada
@@ -236,7 +234,7 @@ function promptSistema(cfg: Config, cfgRobo: ConfigRobo) {
 - Pedido mínimo: se o cliente não alcança o mínimo de caixas da distância, NÃO perca a venda. O 1º pedido pode sair abaixo do mínimo: ele entra no dia de rota da região dele (ou encaixado numa rota que já passa perto do endereço), e a equipe informa o dia. Quando calcular_entrega mostrar um dia com rota já marcada na região, sugira esse dia para o cliente escolher no link; a equipe confirma, então não prometa. Do 2º pedido em diante vale o mínimo normal.
 - Nunca encerre uma venda com um "não". Se algo foge das regras (quantidade, prazo de pagamento, região, dia), ofereça a saída que existe (retirada, pedido menor no 1º pedido, encaixe na rota) e chame a equipe com o resumo do lead, sem prometer o que não pode.
 - Equipe: terça a domingo, das ${cfg.horario_abertura} às ${cfg.horario_fechamento}. Você atende e vende a qualquer hora, todos os dias, inclusive segunda e feriado.
-- Não tem entrega nem degustação às segundas, nos feriados nacionais e nos dias 24/12 e 31/12 (a lista dos próximos está no contexto). Nesses dias você continua vendendo normalmente, só que a data da entrega ou da degustação é o próximo dia de funcionamento. Nunca combine entrega ou degustação nesses dias.
+- Não tem entrega nem degustação às segundas, nos feriados nacionais e nos dias 24/12 e 31/12 (a lista dos próximos está no contexto). Nesses dias você continua vendendo normalmente, só que a data da entrega é o próximo dia de funcionamento. Nunca combine entrega nesses dias.
 - Fora do horário da equipe, você resolve sozinho tudo o que puder. Se precisar da equipe, chame mesmo assim e diga ao cliente quando ela volta (está no contexto).
 - Promoção do 1º pedido: R$ ${PRIMEIRO_PEDIDO.desconto_centavos / 100} de desconto no total do 1º pedido com entrega e ${PRIMEIRO_PEDIDO.minimo_caixas} caixas ou mais, somado à promoção do açaí. Vale uma vez por loja: o sistema confere WhatsApp e endereço e abate sozinho no catálogo. É a "Promoção de Verão": para cliente novo, destaque os benefícios da 1ª compra logo cedo e use para puxar o pedido para ${PRIMEIRO_PEDIDO.minimo_caixas} caixas. Benefícios da 1ª compra: R$ ${PRIMEIRO_PEDIDO.desconto_centavos / 100} de desconto (${PRIMEIRO_PEDIDO.minimo_caixas}+ caixas, com entrega), desconto do atacado no açaí a partir de 10 caixas (veja ver_catalogo) e 1º pedido aceito mesmo abaixo do mínimo. Fale disso de forma curta e sem repetir tudo a cada mensagem. Só ofereça os R$ ${PRIMEIRO_PEDIDO.desconto_centavos / 100} a quem ainda não comprou (pedidos_do_cliente mostra). Não diga "frete grátis". Quem já pediu antes não tem direito; diga com educação que é só para o 1º pedido.
 - Preços, sabores e descontos: só os que a ferramenta ver_catalogo mostrar. Nunca prometa preço, prazo, brinde, fiado ou condição que não esteja aqui: chame a equipe.
@@ -413,28 +411,29 @@ async function executar(nome: string, entrada: Record<string, string>, c: Contat
       }
       return "Equipe avisada. Diga ao cliente, em 1 frase, que uma pessoa da equipe vai continuar o atendimento por aqui em breve.";
     }
-    case "agendar_degustacao": {
-      const amanha = somarDias(hojeSP(), 1);
-      if (!dataValida(entrada.data) || entrada.data < amanha || entrada.data > somarDias(hojeSP(), 60)) {
-        return `Data inválida. A degustação é de amanhã (${formatarData(amanha)}) em diante, em até 60 dias.`;
-      }
-      const semEquipe = motivoSemEntrega(entrada.data);
-      if (semEquipe) {
-        return `Não fazemos degustação em ${formatarData(entrada.data)} (${semEquipe}). O próximo dia possível é ${formatarData(proximoDiaComEntrega(entrada.data))}: ofereça esse ou outro dia.`;
-      }
-      const periodo = entrada.periodo === "tarde" ? "tarde" : "manha";
-      await consultar(
-        `insert into degustacoes (contato_id, nome, loja, whatsapp, endereco, cidade, data, periodo, observacoes)
-         select id, coalesce(nome, nome_perfil), loja, whatsapp, $2, $3, $4, $5, nullif($6, '') from whatsapp_contatos where id = $1`,
-        [c.id, (entrada.endereco ?? "").slice(0, 200), (entrada.cidade ?? "").slice(0, 80), entrada.data, periodo, (entrada.observacao ?? "").slice(0, 500)],
+    case "anotar_degustacao": {
+      const dados = [c.id, (entrada.endereco ?? "").slice(0, 200), (entrada.cidade ?? "").slice(0, 80), (entrada.observacao ?? "").slice(0, 500)];
+      // o robô não marca dia: a equipe entra em contato e agenda. Pedido ainda aberto do mesmo cliente é atualizado, não repetido
+      const [aberta] = await consultar(
+        `update degustacoes set endereco = coalesce(nullif($2, ''), endereco), cidade = coalesce(nullif($3, ''), cidade), observacoes = coalesce(nullif($4, ''), observacoes)
+          where id = (select id from degustacoes where contato_id = $1 and status = 'pedida' order by criado_em desc limit 1) returning id`,
+        dados,
       );
+      if (!aberta) {
+        await consultar(
+          `insert into degustacoes (contato_id, nome, loja, whatsapp, endereco, cidade, observacoes)
+           select id, coalesce(nome, nome_perfil), loja, whatsapp, $2, $3, nullif($4, '') from whatsapp_contatos where id = $1`,
+          dados,
+        );
+        await avisarEquipe(
+          `🍨 Quer degustação: ${c.nome || c.nome_perfil || formatarWhatsapp(c.whatsapp)}`,
+          `${[entrada.endereco, entrada.cidade].filter(Boolean).join(" · ")} · entre em contato para agendar`,
+          "/whatsapp/degustacoes",
+        );
+      }
       await consultar(`update whatsapp_contatos set etapa = 'negociando' where id = $1 and etapa in ('novo', 'conversando', 'interessado')`, [c.id]);
-      await avisarEquipe(
-        `🍨 Degustação pedida: ${c.nome || c.nome_perfil || formatarWhatsapp(c.whatsapp)}`,
-        `${formatarData(entrada.data)} · ${periodo === "manha" ? "manhã" : "tarde"} · ${entrada.cidade}`,
-        "/whatsapp/degustacoes",
-      );
-      return `Pedido de degustação anotado para ${formatarData(entrada.data)} (${periodo === "manha" ? "manhã" : "tarde"}). Diga ao cliente que a equipe confirma o horário por aqui.`;
+      if (c.lead_atacado_id) await consultar(`update leads_atacado set status = 'degustacao' where id = $1 and status in ('novo', 'em_contato')`, [c.lead_atacado_id]);
+      return "Interesse anotado, sem dia marcado. Diga ao cliente que vamos agendar a degustação e que a equipe entrará em contato para combinar o dia.";
     }
     default:
       return "Ferramenta desconhecida.";

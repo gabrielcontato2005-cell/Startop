@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { consultar, consultarUm } from "@/lib/db";
 import { ehUuid } from "@/lib/dados";
 import { exigirDono, exigirEquipe } from "@/lib/sessao";
+import { dataValida, hojeSP } from "@/lib/regras/horario";
 import { primeiroNome } from "@/lib/regras/whatsapp";
 import { enviarModelo } from "@/lib/whatsapp/api";
 import { enviarESalvar, lerConfigWhatsapp, responderEsperando } from "@/lib/whatsapp/processar";
@@ -151,20 +152,24 @@ export async function enviarModeloManual(dados: FormData) {
 
 const NOME_PERIODO: Record<string, string> = { manha: "de manhã", tarde: "à tarde" };
 
-/** Confirma, marca como feita ou cancela a degustação. Na confirmação, o cliente recebe a mensagem (se a janela de 24 h estiver aberta). */
+/** Agenda (com o dia escolhido pela equipe), marca como feita ou cancela a degustação. Ao agendar, o cliente recebe a mensagem (se a janela de 24 h estiver aberta). */
 export async function mudarDegustacao(dados: FormData) {
   await exigirEquipe();
   const id = String(dados.get("id") ?? "");
   const status = String(dados.get("status") ?? "");
   const hora = String(dados.get("hora") ?? "").trim().slice(0, 20);
   if (!ehUuid(id) || !["pedida", "confirmada", "feita", "cancelada"].includes(status)) return;
+  const data = String(dados.get("data") ?? "");
+  const periodo = String(dados.get("periodo") ?? "");
+  // sem dia não dá para confirmar
+  if (status === "confirmada" && (!dataValida(data) || data < hojeSP() || !(periodo in NOME_PERIODO))) return;
   const d = await consultarUm<{ contato_id: string | null; data: string; periodo: string; whatsapp: string; wa_id: string | null; nome: string | null; janela: boolean }>(
-    `update degustacoes g set status = $2, observacoes = case when $3 = '' then g.observacoes else concat_ws(' · ', g.observacoes, 'Horário: ' || $3) end
+    `update degustacoes g set status = $2, data = coalesce(nullif($4, '')::date, g.data), periodo = coalesce(nullif($5, ''), g.periodo), observacoes = case when $3 = '' then g.observacoes else concat_ws(' · ', g.observacoes, 'Horário: ' || $3) end
       from (select 1) x where g.id = $1
       returning g.contato_id, g.data, g.periodo, g.whatsapp,
         (select wa_id from whatsapp_contatos w where w.id = g.contato_id) as wa_id, g.nome,
         coalesce((select ultima_entrada_em > now() - interval '24 hours' from whatsapp_contatos w where w.id = g.contato_id), false) as janela`,
-    [id, status, hora],
+    [id, status, hora, status === "confirmada" ? data : "", status === "confirmada" ? periodo : ""],
   );
   if (d && status === "confirmada" && d.contato_id && d.janela) {
     const [, m, dia] = d.data.split("-");
