@@ -1,8 +1,8 @@
 import "server-only";
 import { consultar } from "@/lib/db";
-import { decidirFollowup, primeiroNome } from "@/lib/regras/whatsapp";
+import { ENCERRAMENTO, decidirFollowup, primeiroNome } from "@/lib/regras/whatsapp";
 import { normalizarWhatsapp } from "@/lib/regras/telefone";
-import { enviarModelo, whatsappConfigurado } from "./api";
+import { MODELO_NAO_EXISTE, criarModelo, enviarModelo, statusDoModelo, whatsappConfigurado } from "./api";
 import { enviarESalvar, lerConfigWhatsapp, lerHistorico } from "./processar";
 import { iaConfigurada, responder, type Contato } from "./vendedor";
 
@@ -16,6 +16,7 @@ type Candidato = Contato & {
   ultima_entrada_em: Date | null;
   ultima_saida_em: Date | null;
   ultimo_followup_em: Date | null;
+  encerramento_enviado: boolean;
 };
 
 const MAX_IA_POR_RODADA = 15;
@@ -25,9 +26,22 @@ export const JA_ESCREVEU_DE_OUTRO_NUMERO = `exists (select 1 from whatsapp_mensa
     where m.direcao = 'entrada' and m.criado_em > l.criado_em - interval '1 day' and m.texto ilike 'Oi! Sou %'
       and split_part(split_part(split_part(substr(m.texto, 9), '.', 1), ',', 1), ' (', 1) ilike trim(l.nome))`;
 
+/** O modelo de encerramento está liberado? Na primeira vez, cadastra na Meta; enquanto não aprova, seguem os outros modelos. */
+async function encerramentoPronto(idioma: string, erros: string[]): Promise<boolean> {
+  try {
+    let status = await statusDoModelo(ENCERRAMENTO.modelo);
+    if (status === MODELO_NAO_EXISTE) status = await criarModelo(ENCERRAMENTO.modelo, idioma, ENCERRAMENTO.corpo);
+    return status === "APPROVED";
+  } catch (e) {
+    console.error("whatsapp encerramento", e);
+    erros.push((e as Error).message);
+    return false;
+  }
+}
+
 export async function rodarFollowup(agora = new Date()) {
   const cfg = await lerConfigWhatsapp();
-  const resumo = { formulario: 0, modelos: 0, ia: 0, erros: [] as string[] };
+  const resumo = { formulario: 0, modelos: 0, encerramentos: 0, ia: 0, erros: [] as string[] };
   if (!cfg.followup_ligado || !whatsappConfigurado()) return { ...resumo, pulou: "follow-up desligado ou WhatsApp sem configurar" };
 
   // 1) quem preencheu o formulário e nunca conversou: primeira mensagem (quentes primeiro)
@@ -38,7 +52,9 @@ export async function rodarFollowup(agora = new Date()) {
   // 2) quem já conversou e sumiu
   const candidatos = await consultar<Candidato>(
     `select id, whatsapp, wa_id, nome, nome_perfil, loja, cidade, etapa, origem, observacoes, followups_enviados, lead_atacado_id,
-            robo_ativo, robo_pausado_ate, ultima_entrada_em, ultima_saida_em, ultimo_followup_em
+            robo_ativo, robo_pausado_ate, ultima_entrada_em, ultima_saida_em, ultimo_followup_em,
+            exists (select 1 from whatsapp_mensagens m where m.contato_id = whatsapp_contatos.id and m.autor = 'followup'
+                     and position($2 in m.texto) > 0 and m.criado_em > coalesce(ultima_entrada_em, '-infinity')) as encerramento_enviado
        from whatsapp_contatos
       where etapa not in ('fechou', 'perdido', 'nao_incomodar') and robo_ativo and not reclamacao_aberta and followups_enviados < $1
         and greatest(ultima_entrada_em, ultima_saida_em) < now() - interval '20 hours'
@@ -48,8 +64,9 @@ export async function rodarFollowup(agora = new Date()) {
         -- lead morno ou frio do formulário que nunca respondeu: só recebeu a 1ª mensagem, não entra no envio diário
         and not (ultima_entrada_em is null and exists (select 1 from leads_atacado l where l.id = whatsapp_contatos.lead_atacado_id and l.temperatura <> 'quente'))
       order by greatest(ultima_entrada_em, ultima_saida_em) desc limit 300`,
-    [cfg.followup_max],
+    [cfg.followup_max, ENCERRAMENTO.marca],
   );
+  const cfgFollowup = { ...cfg, encerramento_pronto: await encerramentoPronto(cfg.modelo_idioma, resumo.erros) };
   const dt = (v: Date | string | null) => (v ? new Date(v) : null);
   let usosIa = 0;
   for (const c of candidatos) {
@@ -62,8 +79,9 @@ export async function rodarFollowup(agora = new Date()) {
         ultima_saida_em: dt(c.ultima_saida_em),
         followups_enviados: c.followups_enviados,
         ultimo_followup_em: dt(c.ultimo_followup_em),
+        encerramento_enviado: c.encerramento_enviado,
       },
-      cfg,
+      cfgFollowup,
       agora,
     );
     if (!decisao) continue;
@@ -73,18 +91,22 @@ export async function rodarFollowup(agora = new Date()) {
         if (!cfg.robo_ligado || !iaConfigurada() || usosIa >= MAX_IA_POR_RODADA) continue;
         usosIa++;
         const { texto } = await responder(c, await lerHistorico(c.id), cfg, {
-          tarefa: `O cliente parou de responder. Escreva 1 mensagem curta de follow-up (este é o contato nº ${c.followups_enviados + 1}) que retome o assunto exato da conversa, traga um motivo novo para responder (benefício, pergunta fácil ou oferta de ajuda para montar o pedido) e termine com uma pergunta simples. Se ele ainda não contou o que mais atrapalha no negócio, pergunte isso em vez de falar de preço. Não repita mensagens anteriores e não pressione.`,
+          tarefa: `O cliente parou de responder. Escreva 1 mensagem curta de follow-up (este é o contato nº ${c.followups_enviados + 1}) que retome o assunto exato da conversa, traga um motivo novo para responder (benefício, pergunta fácil ou oferta de ajuda para montar o pedido) e termine com uma pergunta simples. Se ele já contou uma dor, parta do que ela faz ele perder hoje, sem exagero e sem inventar. Se ainda não contou o que mais atrapalha no negócio, pergunte isso em vez de falar de preço. Não repita mensagens anteriores e não pressione.`,
         });
         if (!texto) continue;
         await enviarESalvar(c.id, para, texto, "followup");
         resumo.ia++;
       } else {
-        const waId = await enviarModelo(para, decisao.modelo, cfg.modelo_idioma, [primeiroNome(c.nome || c.nome_perfil)]);
+        const nome = primeiroNome(c.nome || c.nome_perfil);
+        const encerra = decisao.modelo === ENCERRAMENTO.modelo;
+        const waId = await enviarModelo(para, decisao.modelo, cfg.modelo_idioma, [nome]);
         await consultar(
           `insert into whatsapp_mensagens (contato_id, direcao, autor, tipo, texto, wa_id, status, respondida) values ($1, 'saida', 'followup', 'template', $2, $3, 'sent', true)`,
-          [c.id, `[mensagem automática de retomada da conversa (modelo ${decisao.modelo})]`, waId],
+          // o encerramento fica com o texto real: o robô precisa dele para entender um "sim" ou "não" do cliente
+          [c.id, encerra ? ENCERRAMENTO.corpo.replace("{{1}}", nome) : `[mensagem automática de retomada da conversa (modelo ${decisao.modelo})]`, waId],
         );
-        resumo.modelos++;
+        if (encerra) resumo.encerramentos++;
+        else resumo.modelos++;
       }
       await consultar(
         `update whatsapp_contatos set followups_enviados = followups_enviados + 1, ultimo_followup_em = now(), ultima_saida_em = now() where id = $1`,

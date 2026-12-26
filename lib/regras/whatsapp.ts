@@ -178,9 +178,24 @@ export type ContatoFollowup = {
   ultima_saida_em: Date | null;
   followups_enviados: number;
   ultimo_followup_em: Date | null;
+  /** já recebeu a mensagem de encerramento e não escreveu mais nada depois */
+  encerramento_enviado?: boolean;
 };
 
-export type ConfigFollowup = { followup_max: number; followup_modelos: string };
+export type ConfigFollowup = { followup_max: number; followup_modelos: string; /** modelo de encerramento aprovado na Meta */ encerramento_pronto?: boolean };
+
+/**
+ * Encerramento leve de quem sumiu (pedido do dono, 26/12): vai no 2º contato sem resposta e é o último
+ * ("a gente para de gastar tempo com pessoas que nem vão comprar").
+ * Perguntar "posso encerrar?" e voltar a insistir no dia seguinte viraria cobrança.
+ */
+export const ENCERRAMENTO = {
+  modelo: "encerrar_atendimento",
+  corpo: "Oi, {{1}}! Como não tive retorno, posso encerrar o atendimento por aqui?",
+  /** trecho fixo, para achar no histórico quem já recebeu */
+  marca: "Como não tive retorno, posso encerrar o atendimento",
+  aposContatos: 1,
+} as const;
 
 export type DecisaoFollowup = { tipo: "livre" } | { tipo: "modelo"; modelo: string } | null;
 
@@ -189,12 +204,13 @@ const HORA = 3600_000;
 /**
  * Follow-up diário de quem parou de responder: no máximo 1 a cada 20 h, até o limite configurado.
  * Dentro das 24 h desde a última mensagem do cliente a Meta deixa texto livre (a IA escreve);
- * fora disso só modelo aprovado, em rodízio.
+ * fora disso só modelo aprovado, em rodízio, e no 2º contato o encerramento, que é o último.
  */
 export function decidirFollowup(c: ContatoFollowup, cfg: ConfigFollowup, agora: Date): DecisaoFollowup {
   if ((ETAPAS_FECHADAS as readonly string[]).includes(c.etapa)) return null;
   if (!c.robo_ativo) return null;
   if (c.robo_pausado_ate && c.robo_pausado_ate > agora) return null;
+  if (c.encerramento_enviado) return null;
   if (c.followups_enviados >= cfg.followup_max) return null;
   const t = agora.getTime();
   const ultima = Math.max(c.ultima_entrada_em?.getTime() ?? 0, c.ultima_saida_em?.getTime() ?? 0);
@@ -203,6 +219,7 @@ export function decidirFollowup(c: ContatoFollowup, cfg: ConfigFollowup, agora: 
   // a última palavra foi do cliente e ninguém respondeu: isso é atendimento atrasado, não follow-up
   if (c.ultima_entrada_em && (!c.ultima_saida_em || c.ultima_entrada_em > c.ultima_saida_em)) return null;
   if (c.ultima_entrada_em && t - c.ultima_entrada_em.getTime() < 24 * HORA - 15 * 60_000) return { tipo: "livre" };
+  if (cfg.encerramento_pronto && c.followups_enviados >= ENCERRAMENTO.aposContatos) return { tipo: "modelo", modelo: ENCERRAMENTO.modelo };
   const modelos = cfg.followup_modelos
     .split(",")
     .map((m) => m.trim())

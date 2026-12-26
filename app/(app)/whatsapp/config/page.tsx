@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { headers } from "next/headers";
 import { AreaTexto, Aviso, Botao, Campo, Cartao, Pagina, Secao } from "@/components/ui";
+import { ENCERRAMENTO } from "@/lib/regras/whatsapp";
 import { exigirDono } from "@/lib/sessao";
+import { statusDoModelo } from "@/lib/whatsapp/api";
 import { contarEsperando, lerConfigWhatsapp } from "@/lib/whatsapp/processar";
 import { responderQuemEspera, salvarConfigWhatsapp } from "../acoes";
 
@@ -32,7 +34,7 @@ const MODELOS_SUGERIDOS = [
 export default async function ConfigRobo({ searchParams }: PageProps<"/whatsapp/config">) {
   await exigirDono();
   const sp = await searchParams;
-  const [cfg, esperando] = await Promise.all([lerConfigWhatsapp(), contarEsperando()]);
+  const [cfg, esperando, encerramento] = await Promise.all([lerConfigWhatsapp(), contarEsperando(), statusDoModelo(ENCERRAMENTO.modelo)]);
   const h = await headers();
   const site = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("host") ?? ""}`;
 
@@ -81,7 +83,7 @@ export default async function ConfigRobo({ searchParams }: PageProps<"/whatsapp/
               <input type="checkbox" name="followup_ligado" defaultChecked={cfg.followup_ligado} className="h-5 w-5" />
               <span>
                 <span className="block font-medium">Follow-up diário (10 h)</span>
-                <span className="block text-sm text-white/50">1 mensagem por dia para quem parou de responder, e primeiro contato com quem preencheu o formulário.</span>
+                <span className="block text-sm text-white/50">1 mensagem por dia para quem parou de responder, e primeiro contato com quem preencheu o formulário. No 2º contato sem resposta vai a mensagem de encerramento, que é a última até o cliente escrever.</span>
               </span>
             </label>
             <div className="grid grid-cols-2 gap-3">
@@ -192,6 +194,15 @@ export default async function ConfigRobo({ searchParams }: PageProps<"/whatsapp/
               <span>{process.env[v.nome] ? "✅" : v.obrigatoria ? "❌ falta" : "— opcional"}</span>
             </div>
           ))}
+        </Cartao>
+      </Secao>
+      <Secao titulo="Mensagem de encerramento">
+        <Cartao className="space-y-1 text-sm">
+          <div className="text-white/75">{ENCERRAMENTO.corpo}</div>
+          <p>
+            Situação na Meta: <b>{encerramento === "APPROVED" ? "aprovada" : encerramento === "PENDING" ? "em análise" : encerramento === "REJECTED" ? "recusada" : encerramento}</b>
+          </p>
+          <p className="text-white/50">O sistema cadastra a mensagem sozinho no follow-up das 10 h. Enquanto a Meta não aprovar, seguem os outros modelos.</p>
         </Cartao>
       </Secao>
       <Secao titulo="Textos sugeridos para cadastrar os modelos (categoria Marketing)">
