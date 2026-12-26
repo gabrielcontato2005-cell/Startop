@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { assinaturaValida, decidirFollowup, dividirResposta, lerWebhook, montarHistorico, pediuParaParar, primeiroNome, type ContatoFollowup } from "@/lib/regras/whatsapp";
+import { ENCERRAMENTO, assinaturaValida, decidirFollowup, dividirResposta, lerWebhook, montarHistorico, pediuParaParar, primeiroNome, type ContatoFollowup } from "@/lib/regras/whatsapp";
 
 
 const webhook = {
@@ -123,6 +123,22 @@ describe("vendedor do WhatsApp", () => {
       modelo: "r2",
     });
     expect(decidirFollowup(base, { ...cfg, followup_modelos: " , " }, agora)).toBeNull();
+  });
+
+  it("encerramento: vai no 2º contato sem resposta, só se a Meta aprovou, e é o último", () => {
+    const agora = new Date("2026-12-26T13:00:00Z");
+    const h = (n: number) => new Date(agora.getTime() - n * 3600_000);
+    const pronto = { followup_max: 365, followup_modelos: "r1,r2", encerramento_pronto: true };
+    const c: ContatoFollowup = {
+      etapa: "interessado", robo_ativo: true, robo_pausado_ate: null,
+      ultima_entrada_em: h(72), ultima_saida_em: h(24), followups_enviados: 0, ultimo_followup_em: null,
+    };
+    expect(decidirFollowup(c, pronto, agora)).toEqual({ tipo: "modelo", modelo: "r1" });
+    expect(decidirFollowup({ ...c, followups_enviados: 1 }, pronto, agora)).toEqual({ tipo: "modelo", modelo: "encerrar_atendimento" });
+    expect(decidirFollowup({ ...c, followups_enviados: 9 }, pronto, agora)).toEqual({ tipo: "modelo", modelo: "encerrar_atendimento" });
+    expect(decidirFollowup({ ...c, followups_enviados: 1 }, { ...pronto, encerramento_pronto: false }, agora)).toEqual({ tipo: "modelo", modelo: "r2" });
+    expect(decidirFollowup({ ...c, followups_enviados: 2, encerramento_enviado: true }, pronto, agora)).toBeNull();
+    expect(ENCERRAMENTO.corpo).toContain(ENCERRAMENTO.marca);
   });
 
   it("primeiro nome para o modelo", () => {
