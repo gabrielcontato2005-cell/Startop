@@ -10,6 +10,7 @@ import { diasSemEntrega, equipeTrabalhando, pausaAoChamarEquipe, voltaDaEquipe }
 import { limparRespostasAtacado, rotuloRespostaAtacado } from "@/lib/regras/lead-atacado";
 import { formatarData, hojeSP } from "@/lib/regras/horario";
 import { formatarWhatsapp } from "@/lib/regras/telefone";
+import { diaACombinar, semDataNoPedido } from "@/lib/regras/rota-semanal";
 import { regiaoDoEndereco } from "@/lib/regras/regioes";
 import { distanciaAteCliente } from "@/lib/rota";
 import { proximasRotas } from "@/lib/rotas-regiao";
@@ -180,6 +181,7 @@ function promptSistema(cfg: Config, cfgRobo: ConfigRobo) {
     ? `
 # Degustação
 - A StarTop leva o açaí e o sorvete para o lojista provar antes de comprar. Ofereça quando o lojista hesitar pela qualidade, disser que já tem fornecedor, ou estiver abrindo o negócio.
+- A degustação é de graça e sem compromisso de comprar. Diga isso ao oferecer e sempre que perguntarem se tem custo.
 - Quem pode e como funciona (informação interna, não passe dias nem horários ao cliente): ${cfgRobo.degustacao_regras || "combine com a equipe"}
 - Você NÃO marca degustação: quem agenda é a equipe. Nunca ofereça, pergunte, sugira nem confirme dia, período ou horário, e nunca diga que tem vaga. Se o cliente quiser, peça só o endereço da loja, chame anotar_degustacao e diga: "Anotei aqui! Vamos agendar sua degustação e entraremos em contato para combinar o dia."
 - Se ele pedir um dia, anote como preferência e diga que a equipe entra em contato para combinar. Se nesta conversa um dia já tinha sido falado, explique que a equipe ainda vai entrar em contato para combinar o dia certo.
@@ -225,6 +227,7 @@ Nunca fale preço, tabela, desconto, promoção, taxa de entrega nem mande o lin
 - Perda só de verdade: nunca invente prazo, estoque acabando, vaga ou "última chance", e nunca culpe o cliente. Depois de mostrar a perda, dê logo uma saída fácil (provar antes, pedido menor no 1º pedido, pagar só na entrega). Se ele se incomodar, volte ao tom leve.
 3. Remédio: ligue a solução da StarTop à dor que ele contou, em 1 frase, só com o que é verdade nestas regras (entrega na Costa Verde em rota semanal, frota própria, pagamento na entrega, variedade de sabores, prova na loja). Só agora passe o preço ou a tabela e o link do pedido.
 - Se ele já chegar perguntando preço: diga que já passa e faça 1 pergunta de diagnóstico (ex.: "Já te passo! Me conta antes: você já vende açaí ou está começando? O que mais te atrapalha com o fornecedor hoje?"). Se ele responder qualquer coisa, siga. Se pedir o preço de novo ou não quiser responder, passe o preço junto com 1 frase de valor: nunca esconda o preço nem perca a venda por insistir. No máximo 2 perguntas antes do preço.
+- Cliente pronto (já disse sabores ou quantidade, ou já viu o preço e gostou): feche. Resuma o pedido em 1 linha com o total, mande o link e peça para ele concluir agora. Não volte a fazer pergunta de diagnóstico.
 - Não faça diagnóstico com quem já é cliente, já disse os sabores ou quantas caixas quer, já pediu o link para comprar, ou está falando de um pedido feito: atenda direto.
 4. Objeções: preço → volte à dor que ele contou e mostre o que muda, depois rendimento e desconto por quantidade (consulte o catálogo); "já tenho fornecedor" → pergunte o que ele melhoraria nesse fornecedor e proponha um pedido menor para testar lado a lado; "vou ver depois" → pergunte o que falta para decidir e combine quando voltar.
 5. Registre com atualizar_contato só quando descobrir algo novo que importa para a venda ou quando a etapa mudar, junto com as outras ferramentas que for usar. Não chame para repetir o que já está nas anotações.
@@ -234,6 +237,7 @@ Nunca fale preço, tabela, desconto, promoção, taxa de entrega nem mande o lin
 - Tabela de preços em imagem: depois do diagnóstico, quando for a hora do preço, use enviar_tabela_precos (açaí, sorvete ou as duas) junto com o link de pedido. Não escreva a tabela inteira no texto.
 - Pedidos com pelo menos 1 dia de antecedência (não tem entrega no mesmo dia).
 - Rotas semanais: as entregas saem em rotas semanais por região, cada região no seu dia. Quando falar de dia de entrega ou o cliente for fechar, explique em 1 frase que, depois do pedido, a equipe confirma com ele o dia da rota da região. O dia escolhido no link é a preferência dele: nunca garanta a data.
+- ANGRA DOS REIS E REGIÃO (inclui Mambucaba, Frade, Japuíba, Jacuecanga, Monsuaba, Bracuí e Ilha Grande), REGRA DO DONO, vale sobre as outras regras de data: o cliente faz o pedido agora, sem data de entrega. Nunca diga, sugira nem prometa dia, semana ou prazo, e não peça para ele esperar a equipe confirmar o dia para só depois pedir. Diga em 1 frase que o pedido feito garante o lugar dele na próxima rota de Angra e que a equipe combina o dia com ele pelo WhatsApp depois do pedido, e mande o link. Se ele perguntar "que dia chega?", seja honesto: o dia ainda não está marcado, a equipe combina com ele antes de sair a entrega e ele só paga quando receber. Se ele precisar de um dia certo (inauguração, evento), anote o dia, chame a equipe e convide a deixar o pedido feito com esse dia escrito na observação.
 - Pagamento no ato da entrega: Pix, dinheiro ou cartão de crédito (cartão tem acréscimo, veja no catálogo).
 - Retirada: ${cfg.fabrica_endereco || "loja StarTop, Praça da Amendoeira, Itaguaí"}.
 - Entrega na Costa Verde (Itaguaí, Coroa Grande, Muriqui, Mangaratiba, Angra dos Reis e região). Taxa e pedido mínimo dependem da distância: use calcular_entrega com o endereço antes de falar valores de entrega.
@@ -346,7 +350,7 @@ async function executar(nome: string, entrada: Record<string, string>, c: Contat
       if (foraDoRaio(km, cfg)) return `Distância ${km.toFixed(1)} km: fora da área de entrega. Ofereça a retirada ou chame a equipe.`;
       const longe = taxaAbaixoDoMinimo(km, cfg);
       const regiao = regiaoDoEndereco({ cidade: entrada.cidade, bairro: entrada.bairro });
-      const rotas = regiao ? await proximasRotas(regiao).catch(() => []) : [];
+      const rotas = regiao && regiao !== "angra" ? await proximasRotas(regiao).catch(() => []) : [];
       return `Distância pela rua: ${km.toFixed(1)} km. Taxa de entrega: ${formatarReais(taxaEntregaSugerida(km, cfg))}${
         longe != null ? ` com ${pedidoMinimo(km, cfg)} caixas ou mais; abaixo disso a taxa é ${formatarReais(longe)} (R$ 2 por km, lugar acima de ${TAXA_LONGE.a_partir_km} km). Diga as duas ao cliente` : ""
       }. Pedido mínimo para entrega: ${pedidoMinimo(km, cfg)} caixas (o 1º pedido pode ser menor, encaixado na rota da região).${
@@ -356,14 +360,16 @@ async function executar(nome: string, entrada: Record<string, string>, c: Contat
       }${
         entrada.logradouro ? "" : " (Cálculo pela cidade/bairro: o valor final sai com o endereço completo no pedido.)"
       }${
-        rotas.length
+        semDataNoPedido({ cidade: entrada.cidade, bairro: entrada.bairro })
+          ? " Região de Angra: não fale dia nem previsão de entrega. Leve o cliente a fazer o pedido agora pelo link, que já sai sem data; a equipe combina o dia depois."
+          : rotas.length
           ? ` Rota já marcada para essa região: ${rotas.slice(0, 2).map((r) => formatarData(r.data)).join(" e ")}. Sugira esse dia no pedido; a equipe confirma.`
           : ""
       }`;
     }
     case "pedidos_do_cliente": {
-      const pedidos = await consultar<{ numero: number; status: string; data_agendada: string; total_centavos: number; codigo_acompanhamento: string | null; tipo: string }>(
-        `select p.numero, p.status, p.data_agendada, p.total_centavos, p.codigo_acompanhamento, p.tipo
+      const pedidos = await consultar<{ numero: number; status: string; data_agendada: string; total_centavos: number; codigo_acompanhamento: string | null; tipo: string; observacoes: string | null }>(
+        `select p.numero, p.status, p.data_agendada, p.total_centavos, p.codigo_acompanhamento, p.tipo, p.observacoes
            from pedidos p join clientes c on c.id = p.cliente_id
           where c.whatsapp = $1 order by p.criado_em desc limit 5`,
         [c.whatsapp],
@@ -381,7 +387,7 @@ async function executar(nome: string, entrada: Record<string, string>, c: Contat
       return pedidos
         .map(
           (p) =>
-            `Pedido nº ${p.numero} · ${p.tipo} em ${formatarData(p.data_agendada)} · ${nomes[p.status] ?? p.status} · ${formatarReais(p.total_centavos)}${
+            `Pedido nº ${p.numero} · ${p.tipo} ${diaACombinar(p) ? "com dia a combinar pela equipe" : `em ${formatarData(p.data_agendada)}`} · ${nomes[p.status] ?? p.status} · ${formatarReais(p.total_centavos)}${
               p.codigo_acompanhamento ? ` · acompanhar: ${SITE}/pedir/p/${p.codigo_acompanhamento}` : ""
             }`,
         )

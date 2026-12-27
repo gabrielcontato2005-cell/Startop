@@ -12,7 +12,7 @@ import { calcularDescontos, type RegraDesconto } from "@/lib/regras/pedido";
 import CalculadoraLucro from "./calculadora-lucro";
 import Carrossel from "./carrossel";
 import { CHEFE_DE_ROTAS, HORARIO_EQUIPE, RESPONSAVEL_VENDAS } from "@/lib/contatos-equipe";
-import { ROTA_SEMANAL } from "@/lib/regras/rota-semanal";
+import { ROTA_SEMANAL, semDataNoPedido } from "@/lib/regras/rota-semanal";
 import { descontoPrimeiroPedido, PRIMEIRO_PEDIDO } from "@/lib/regras/primeiro-pedido";
 import { linkWhatsapp } from "@/lib/regras/telefone";
 import InstalarApp from "@/components/instalar-app";
@@ -54,6 +54,8 @@ export type Edicao = {
   tipo: "entrega" | "retirada";
   pagamento: "pix" | "dinheiro" | "cartao_credito";
   data: string;
+  /** endereço em região que pede sem data: a equipe combina o dia */
+  sem_data?: boolean;
   /** distância do cadastro (servidor) */
   distancia_km?: number | null;
   /** taxa que o servidor vai cobrar na alteração (pela distância do cadastro); null = a definir */
@@ -210,6 +212,9 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
       clearTimeout(t);
     };
   }, [tela, tipo, editando, cep, logradouro, numero, bairro, cidade, uf]);
+
+  // Angra: o cliente pede sem escolher data (o servidor confere de novo ao gravar)
+  const semData = tipo === "entrega" && (editando ? Boolean(editando.sem_data) : semDataNoPedido({ cidade, bairro }));
 
   const zap = dados.whatsapp;
   useEffect(() => {
@@ -376,7 +381,7 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
           </p>
           {tipo === "entrega" && (
             <p className="mt-4 rounded-2xl bg-amarelo/10 p-4 text-left text-sm text-amber-100 ring-1 ring-amarelo/30">
-              🚚 <b>Dia da entrega:</b> {ROTA_SEMANAL.depois}
+              🚚 <b>Dia da entrega:</b> {semData ? ROTA_SEMANAL.semDataDepois : ROTA_SEMANAL.depois}
             </p>
           )}
           <a
@@ -525,44 +530,53 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
             </div>
           )}
 
-          <h2 className="mb-1 text-sm font-bold text-white/80">{tipo === "entrega" ? "Qual dia você prefere?" : "Para quando?"}</h2>
-          {tipo === "entrega" && <p className="mb-2 rounded-xl bg-amarelo/10 p-3 text-xs text-amber-100 ring-1 ring-amarelo/30">🚚 {ROTA_SEMANAL.antes}</p>}
-          <p className="mb-2 text-xs text-white/55">Pedidos com 1 dia de antecedência, por causa da alta demanda.</p>
-          <div className="mb-5 grid grid-cols-3 gap-2">
-            {[dia1, dia2].map((d) => (
-              <button
-                key={d}
-                type="button"
-                onClick={() => {
-                  setData(d);
-                  setAvisoDia("");
-                }}
-                className={`min-h-12 rounded-xl text-sm font-bold ring-1 ${data === d ? "bg-amarelo text-roxo-escuro ring-amarelo" : "bg-white/[0.05] text-white/80 ring-white/15"}`}
-              >
-                {d === somarDias(hoje, 1) ? "Amanhã" : formatarData(d).slice(0, 5)}
-              </button>
-            ))}
-            <input
-              type="date"
-              min={editando && editando.data < somarDias(hoje, 1) ? editando.data : somarDias(hoje, 1)}
-              max={somarDias(hoje, 30)}
-              value={data}
-              onChange={(e) => {
-                const v = e.target.value;
-                if (!v) return;
-                const motivo = motivoSemEntrega(v);
-                if (motivo) {
-                  setAvisoDia(`Não entregamos em ${formatarData(v).slice(0, 5)} (${motivo}). Escolha outro dia.`);
-                  return;
-                }
-                setAvisoDia("");
-                setData(v);
-              }}
-              className={`min-h-12 rounded-xl border-0 px-2 text-center text-sm font-bold ring-1 ${data !== dia1 && data !== dia2 ? "bg-amarelo text-roxo-escuro ring-amarelo" : "bg-white/[0.05] text-white/80 ring-white/15"}`}
-              aria-label="Outro dia"
-            />
-          </div>
-          <p className={`-mt-3 mb-5 text-xs ${avisoDia ? "text-amber-200" : "text-white/45"}`}>{avisoDia || "Não entregamos às segundas, nos feriados nem em 24 e 31/12."}</p>
+          {semData ? (
+            <>
+              <h2 className="mb-1 text-sm font-bold text-white/80">Dia da entrega: a combinar</h2>
+              <p className="mb-5 rounded-xl bg-amarelo/10 p-3 text-xs text-amber-100 ring-1 ring-amarelo/30">🚚 {ROTA_SEMANAL.semData}</p>
+            </>
+          ) : (
+            <>
+              <h2 className="mb-1 text-sm font-bold text-white/80">{tipo === "entrega" ? "Qual dia você prefere?" : "Para quando?"}</h2>
+              {tipo === "entrega" && <p className="mb-2 rounded-xl bg-amarelo/10 p-3 text-xs text-amber-100 ring-1 ring-amarelo/30">🚚 {ROTA_SEMANAL.antes}</p>}
+              <p className="mb-2 text-xs text-white/55">Pedidos com 1 dia de antecedência, por causa da alta demanda.</p>
+              <div className="mb-5 grid grid-cols-3 gap-2">
+                {[dia1, dia2].map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => {
+                      setData(d);
+                      setAvisoDia("");
+                    }}
+                    className={`min-h-12 rounded-xl text-sm font-bold ring-1 ${data === d ? "bg-amarelo text-roxo-escuro ring-amarelo" : "bg-white/[0.05] text-white/80 ring-white/15"}`}
+                  >
+                    {d === somarDias(hoje, 1) ? "Amanhã" : formatarData(d).slice(0, 5)}
+                  </button>
+                ))}
+                <input
+                  type="date"
+                  min={editando && editando.data < somarDias(hoje, 1) ? editando.data : somarDias(hoje, 1)}
+                  max={somarDias(hoje, 30)}
+                  value={data}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    if (!v) return;
+                    const motivo = motivoSemEntrega(v);
+                    if (motivo) {
+                      setAvisoDia(`Não entregamos em ${formatarData(v).slice(0, 5)} (${motivo}). Escolha outro dia.`);
+                      return;
+                    }
+                    setAvisoDia("");
+                    setData(v);
+                  }}
+                  className={`min-h-12 rounded-xl border-0 px-2 text-center text-sm font-bold ring-1 ${data !== dia1 && data !== dia2 ? "bg-amarelo text-roxo-escuro ring-amarelo" : "bg-white/[0.05] text-white/80 ring-white/15"}`}
+                  aria-label="Outro dia"
+                />
+              </div>
+              <p className={`-mt-3 mb-5 text-xs ${avisoDia ? "text-amber-200" : "text-white/45"}`}>{avisoDia || "Não entregamos às segundas, nos feriados nem em 24 e 31/12."}</p>
+            </>
+          )}
 
           <h2 className="mb-1 text-sm font-bold text-white/80">Pagamento</h2>
           <p className="mb-2 text-xs text-white/55">💵 Pagamento no ato da {entrega ? "entrega" : "retirada"}. Escolha como vai pagar:</p>
