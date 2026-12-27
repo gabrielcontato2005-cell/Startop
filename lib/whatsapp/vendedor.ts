@@ -457,9 +457,8 @@ async function executar(nome: string, entrada: Record<string, string>, c: Contat
       return "Equipe avisada. Diga ao cliente, em 1 frase, que uma pessoa da equipe vai continuar o atendimento por aqui em breve.";
     }
     case "fazer_pedido": {
-      const { texto, fez } = await fazerPedido(entrada as unknown as Parameters<typeof fazerPedido>[0], c, SITE);
-      if (fez) efeitos.etapa = "fechou";
-      return texto;
+      // etapa, lead e aviso à equipe já saem de lá
+      return (await fazerPedido(entrada as unknown as Parameters<typeof fazerPedido>[0], c, SITE)).texto;
     }
     case "anotar_degustacao": {
       const dados = [c.id, (entrada.endereco ?? "").slice(0, 200), (entrada.cidade ?? "").slice(0, 80), (entrada.observacao ?? "").slice(0, 500)];

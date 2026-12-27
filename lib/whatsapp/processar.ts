@@ -153,6 +153,47 @@ export async function enviarESalvar(contatoId: string, para: string, texto: stri
   }
 }
 
+/**
+ * Mensagem escrita pela equipe na tela. A linha é gravada antes de enviar, com o id que veio do navegador:
+ * se o mesmo envio chegar duas vezes, só o primeiro sai. Devolve o erro da Meta, ou null se foi.
+ */
+export async function enviarDaEquipe(id: string, contatoId: string, para: string, texto: string): Promise<string | null> {
+  const [nova] = await consultar(
+    `insert into whatsapp_mensagens (id, contato_id, direcao, autor, tipo, texto, status, respondida) values ($1, $2, 'saida', 'equipe', 'text', $3, 'enviando', true)
+     on conflict (id) do nothing returning id`,
+    [id, contatoId, texto],
+  );
+  if (!nova) return (await consultarUm<{ erro: string | null }>(`select erro from whatsapp_mensagens where id = $1`, [id]))?.erro ?? null;
+  try {
+    const waId = await enviarTexto(para, texto);
+    await consultar(`update whatsapp_mensagens set wa_id = $2, status = 'sent' where id = $1`, [id, waId]);
+    await consultar(`update whatsapp_contatos set ultima_saida_em = now() where id = $1`, [contatoId]);
+    return null;
+  } catch (e) {
+    const erro = (e as Error).message;
+    await consultar(`update whatsapp_mensagens set status = 'failed', erro = $2 where id = $1`, [id, erro]);
+    return erro;
+  }
+}
+
+/**
+ * Resumo do estado da conversa (última mensagem, entregues, lidas, robô). Muda quando há algo novo para mostrar:
+ * a tela só recarrega quando ele muda.
+ */
+export async function assinaturaDaConversa(contatoId: string): Promise<string> {
+  const r = await consultarUm<{ a: string }>(
+    `select concat_ws('|', w.etapa, w.robo_ativo, coalesce(w.robo_pausado_ate > now(), false), w.reclamacao_aberta, md5(coalesce(w.observacoes, '')),
+              m.n, m.ultima, m.entregues, m.lidas, m.falhas, m.indo) as a
+       from whatsapp_contatos w,
+            lateral (select count(*) n, max(criado_em) ultima, count(*) filter (where status = 'delivered') entregues, count(*) filter (where status = 'read') lidas,
+                            count(*) filter (where status = 'failed') falhas, count(*) filter (where status = 'enviando') indo
+                       from whatsapp_mensagens where contato_id = w.id) m
+      where w.id = $1`,
+    [contatoId],
+  );
+  return r?.a ?? "";
+}
+
 /** Manda uma imagem (tabela de preços) e grava como saída do robô. */
 async function enviarImagemESalvar(contatoId: string, para: string, link: string, legenda: string) {
   let waId: string | null = null;

@@ -9,33 +9,30 @@ import { exigirDono, exigirEquipe } from "@/lib/sessao";
 import { dataValida, hojeSP } from "@/lib/regras/horario";
 import { primeiroNome } from "@/lib/regras/whatsapp";
 import { enviarModelo } from "@/lib/whatsapp/api";
-import { enviarESalvar, lerConfigWhatsapp, responderEsperando } from "@/lib/whatsapp/processar";
+import { enviarDaEquipe, enviarESalvar, lerConfigWhatsapp, responderEsperando } from "@/lib/whatsapp/processar";
 
 const ETAPAS = ["novo", "conversando", "interessado", "negociando", "fechou", "perdido", "nao_incomodar"];
 
-/** Resposta da equipe pela tela do sistema. O robô sai da conversa pelo tempo configurado. */
-export async function responderManual(dados: FormData) {
+/**
+ * Resposta da equipe pela tela da conversa. O robô sai da conversa pelo tempo configurado.
+ * `mensagemId` nasce no navegador e vira o id da mensagem: o mesmo envio repetido (toque duplo, internet ruim) não sai de novo.
+ */
+export async function responderManual(contatoId: string, mensagemId: string, textoBruto: string): Promise<{ erro: "janela" | "envio" | null }> {
   await exigirEquipe();
-  const id = String(dados.get("id") ?? "");
-  const texto = String(dados.get("texto") ?? "").trim().slice(0, 4000);
-  if (!ehUuid(id) || !texto) return;
-  const c = await consultarUm<{ whatsapp: string; wa_id: string | null }>(`select whatsapp, wa_id from whatsapp_contatos where id = $1`, [id]);
-  if (!c) return;
-  const cfg = await lerConfigWhatsapp();
-  let erro = "";
-  try {
-    await enviarESalvar(id, c.wa_id || c.whatsapp, texto, "equipe");
-  } catch (e) {
-    const m = (e as Error).message;
-    erro = /131047|24 ?h|re-engagement/i.test(m) ? "janela" : "envio";
-  }
-  await consultar(
-    `update whatsapp_contatos set nao_lidas = 0, robo_pausado_ate = now() + make_interval(hours => $2) where id = $1`,
-    [id, cfg.pausa_equipe_horas],
+  const texto = String(textoBruto ?? "").trim().slice(0, 4000);
+  if (!ehUuid(contatoId) || !ehUuid(mensagemId) || !texto) return { erro: "envio" };
+  // antes de enviar: o robô já para, para não responder junto com a equipe
+  const c = await consultarUm<{ whatsapp: string; wa_id: string | null }>(
+    `update whatsapp_contatos set nao_lidas = 0, robo_pausado_ate = now() + make_interval(hours => (select pausa_equipe_horas from whatsapp_config limit 1))
+      where id = $1 returning whatsapp, wa_id`,
+    [contatoId],
   );
-  await consultar(`update whatsapp_mensagens set respondida = true where contato_id = $1 and direcao = 'entrada'`, [id]);
-  revalidatePath(`/whatsapp/${id}`);
-  if (erro) redirect(`/whatsapp/${id}?erro=${erro}`);
+  if (!c) return { erro: "envio" };
+  const [erro] = await Promise.all([
+    enviarDaEquipe(mensagemId, contatoId, c.wa_id || c.whatsapp, texto),
+    consultar(`update whatsapp_mensagens set respondida = true where contato_id = $1 and direcao = 'entrada' and not respondida`, [contatoId]),
+  ]);
+  return { erro: !erro ? null : /131047|24 ?h|re-engagement/i.test(erro) ? "janela" : "envio" };
 }
 
 /** Liga/desliga o robô só nesta conversa, ou tira a pausa. */
