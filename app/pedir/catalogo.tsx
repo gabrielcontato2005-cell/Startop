@@ -12,11 +12,12 @@ import { calcularDescontos, type RegraDesconto } from "@/lib/regras/pedido";
 import CalculadoraLucro from "./calculadora-lucro";
 import Carrossel from "./carrossel";
 import { CHEFE_DE_ROTAS, HORARIO_EQUIPE, RESPONSAVEL_VENDAS } from "@/lib/contatos-equipe";
+import { ehAngraOuParaty, PRECO_ANGRA_PARATY, precoAngraParaty } from "@/lib/regras/preco-regiao";
 import { ROTA_SEMANAL, semDataNoPedido } from "@/lib/regras/rota-semanal";
 import { descontoPrimeiroPedido, PRIMEIRO_PEDIDO } from "@/lib/regras/primeiro-pedido";
 import { linkWhatsapp } from "@/lib/regras/telefone";
 import InstalarApp from "@/components/instalar-app";
-import { alterarPedidoCatalogo, calcularEntrega, conferirPrimeiroPedido, enviarPedidoCatalogo, type ResultadoEntrega } from "./acoes";
+import { alterarPedidoCatalogo, conferirPrecoRegiao, conferirPrimeiroPedido, enviarPedidoCatalogo, type ResultadoEntrega } from "./acoes";
 
 export type ItemCatalogo = {
   id: string;
@@ -44,6 +45,8 @@ type Props = {
   enderecoLoja: string;
   /** cliente corrigindo um pedido que ainda não foi confirmado (veio do link de acompanhamento) */
   editando?: Edicao | null;
+  /** aba de Angra e Paraty (/pedir/angra): o cadastro vem antes do catálogo, para mostrar o preço certo do endereço */
+  abaRegiao?: boolean;
 };
 
 export type Edicao = {
@@ -56,6 +59,8 @@ export type Edicao = {
   data: string;
   /** endereço em região que pede sem data: a equipe combina o dia */
   sem_data?: boolean;
+  /** o pedido paga a tabela de Angra e Paraty na entrega */
+  preco_regiao?: boolean;
   /** distância do cadastro (servidor) */
   distancia_km?: number | null;
   /** taxa que o servidor vai cobrar na alteração (pela distância do cadastro); null = a definir */
@@ -139,14 +144,14 @@ type PedidoSalvo = { codigo: string; numero: number; em: number };
 const campo =
   "min-h-12 w-full rounded-xl border border-white/15 bg-white/[0.06] px-3.5 text-base text-white placeholder:text-white/35 outline-none focus:border-amarelo/70 focus:ring-2 focus:ring-amarelo/25";
 
-export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, horario, enderecoLoja, editando = null }: Props) {
-  const [tela, setTela] = useState<"catalogo" | "dados" | "pronto">("catalogo");
+export default function Catalogo({ itens: itensNormais, regras: regrasNormais, cartaoPct, hoje, whatsapp, horario, enderecoLoja, editando = null, abaRegiao = false }: Props) {
+  const [tela, setTela] = useState<"cadastro" | "catalogo" | "dados" | "pronto">(abaRegiao && !editando ? "cadastro" : "catalogo");
   const [aba, setAba] = useState<(typeof ABAS)[number]["id"]>("acai");
   // açaí vem em caixa de 10 L e de 5 L: mostra um tamanho por vez para não misturar
   // alterando: abre no tamanho dos itens do pedido
   const [tamanho, setTamanho] = useState(() => {
-    const id = editando && Object.keys(editando.itens).find((k) => itens.find((i) => i.id === k)?.categoria === "acai");
-    return Number(itens.find((i) => i.id === id)?.tamanho_litros ?? 10);
+    const id = editando && Object.keys(editando.itens).find((k) => itensNormais.find((i) => i.id === k)?.categoria === "acai");
+    return Number(itensNormais.find((i) => i.id === id)?.tamanho_litros ?? 10);
   });
   const [busca, setBusca] = useState("");
   const [qtd, setQtd] = useState<Record<string, number>>({});
@@ -168,6 +173,14 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
   const [aberto, setAberto] = useState<ItemCatalogo | null>(null);
   const [enviando, iniciar] = useTransition();
   const [frete, setFrete] = useState<ResultadoEntrega | "calculando">(null);
+  // o endereço paga a tabela de Angra e Paraty? Quem decide é o servidor (e confere de novo ao gravar)
+  const [enderecoNaRegiao, setEnderecoNaRegiao] = useState(false);
+  const precoRegiao = tipo === "entrega" && (editando ? Boolean(editando.preco_regiao) : enderecoNaRegiao);
+  const { itens, regras } = useMemo(() => {
+    if (!precoRegiao) return { itens: itensNormais, regras: regrasNormais };
+    const r = precoAngraParaty(itensNormais);
+    return { itens: r.produtos, regras: r.regras };
+  }, [precoRegiao, itensNormais, regrasNormais]);
   // desconto do 1º pedido: o servidor diz se este WhatsApp/endereço ainda não pediu (e confere de novo ao gravar)
   const [direito1, setDireito1] = useState<boolean | null>(null);
   const inicio = useRef(0);
@@ -179,12 +192,12 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
     const salvos = ler<Partial<Dados>>(CHAVE_DADOS, {});
     // alterando um pedido: começa com os itens dele, não com o carrinho guardado
     const carrinho = editando ? editando.itens : ler<Record<string, number>>(CHAVE_CARRINHO, {});
-    const validos = new Set(itens.map((i) => i.id));
+    const validos = new Set(itensNormais.map((i) => i.id));
     // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage só existe no navegador
     setDados((d) => ({ ...d, ...salvos }));
     setQtd(Object.fromEntries(Object.entries(carrinho).filter(([id, q]) => validos.has(id) && q > 0)));
     setMeus(ler<PedidoSalvo[]>(CHAVE_PEDIDOS, []).slice(0, 5));
-  }, [itens, editando]);
+  }, [itensNormais, editando]);
 
   useEffect(() => {
     if (editando) return;
@@ -198,25 +211,28 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
   }, [tela]);
 
   // distância e taxa pela rua assim que o endereço está preenchido (espera a pessoa parar de digitar)
-  const { cep, logradouro, numero, bairro, cidade, uf } = dados;
+  const { cep, logradouro, numero, bairro, cidade, uf, whatsapp: zap } = dados;
+  // cliente de Angra ou Paraty já vê o preço dele nos sabores, sem esperar a tela final
+  const calcularAgora = tela === "dados" || (tela === "catalogo" && ehAngraOuParaty({ cidade, bairro }));
   useEffect(() => {
-    if (tela !== "dados" || tipo !== "entrega" || editando || !logradouro || !bairro) return;
+    if (!calcularAgora || tipo !== "entrega" || editando || !logradouro || !bairro) return;
     let valido = true;
     const t = setTimeout(async () => {
       setFrete("calculando");
-      const r = await calcularEntrega({ cep, logradouro, numero, bairro, cidade, uf }).catch(() => null);
-      if (valido) setFrete(r);
+      const r = await conferirPrecoRegiao({ cep, logradouro, numero, bairro, cidade, uf, whatsapp: zap }).catch(() => null);
+      if (!valido) return;
+      setFrete(r?.entrega ?? null);
+      if (r) setEnderecoNaRegiao(r.preco_regiao);
     }, 900);
     return () => {
       valido = false;
       clearTimeout(t);
     };
-  }, [tela, tipo, editando, cep, logradouro, numero, bairro, cidade, uf]);
+  }, [calcularAgora, tipo, editando, cep, logradouro, numero, bairro, cidade, uf, zap]);
 
   // Angra: o cliente pede sem escolher data (o servidor confere de novo ao gravar)
   const semData = tipo === "entrega" && (editando ? Boolean(editando.sem_data) : semDataNoPedido({ cidade, bairro }));
 
-  const zap = dados.whatsapp;
   useEffect(() => {
     if (tela !== "dados" || tipo !== "entrega") return;
     if (!editando && (zap.replace(/\D/g, "").length < 10 || (!logradouro && !cep))) return;
@@ -297,6 +313,29 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
     }
   }
 
+  /** Aba de Angra e Paraty: confere o endereço e só então abre o catálogo, já com o preço certo. */
+  function entrarNoCatalogo(e: React.FormEvent) {
+    e.preventDefault();
+    setErro(null);
+    if (zap.replace(/\D/g, "").length < 10) {
+      setErro("Confira o telefone: coloque o DDD e o número completo.");
+      return;
+    }
+    iniciar(async () => {
+      const r = await conferirPrecoRegiao({ cep, logradouro, numero, bairro, cidade, uf, whatsapp: zap }).catch(() => null);
+      if (!r) {
+        setErro("Não deu para conferir o endereço agora. Tente de novo.");
+        return;
+      }
+      setFrete(r.entrega);
+      setEnderecoNaRegiao(r.preco_regiao);
+      try {
+        localStorage.setItem(CHAVE_DADOS, JSON.stringify(dados));
+      } catch {}
+      setTela("catalogo");
+    });
+  }
+
   function irParaDados() {
     setErro(null);
     if (!editando) fbq("track", "InitiateCheckout", { value: total / 100, currency: "BRL", num_items: unidades });
@@ -326,9 +365,11 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
         itens: escolhidos,
         busca: origemDaVisita(),
         inicio: inicio.current,
+        preco_regiao: precoRegiao,
         armadilha,
       });
       if (!r.ok) {
+        if (r.preco_regiao) setEnderecoNaRegiao(true);
         setErro(r.erro);
         return;
       }
@@ -358,7 +399,7 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
         <img src="/atacado/logo-startop.png" alt="StarTop" className="h-9 w-auto" />
         <div className="min-w-0 flex-1 leading-tight">
           <div className="truncate text-sm font-extrabold">Catálogo</div>
-          <div className="truncate text-xs text-white/55">{editando ? `Alterando o pedido nº ${editando.numero}` : "Rotas semanais"}</div>
+          <div className="truncate text-xs text-white/55">{editando ? `Alterando o pedido nº ${editando.numero}` : abaRegiao || precoRegiao ? "Angra dos Reis e Paraty" : "Rotas semanais"}</div>
         </div>
         <a href={linkWhatsapp(whatsapp, "Olá! Vim pelo catálogo e tenho uma dúvida.")} target="_blank" rel="noreferrer" className="rounded-full bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-300 ring-1 ring-emerald-400/30">
           WhatsApp
@@ -417,6 +458,46 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
     );
   }
 
+  if (tela === "cadastro") {
+    return (
+      <div>
+        {cabecalho}
+        <form onSubmit={entrarNoCatalogo} className="mx-auto max-w-2xl px-4 pb-16 pt-5">
+          <h1 className="text-2xl font-extrabold">📍 Catálogo de Angra e Paraty</h1>
+          <p className="mb-5 mt-1 text-sm text-white/65">Preencha seus dados uma vez para ver os preços da sua região e fazer o pedido.</p>
+
+          <h2 className="mb-2 text-sm font-bold text-white/80">Onde vamos entregar?</h2>
+          <div className="mb-5 grid grid-cols-6 gap-3">
+            <input className={`${campo} col-span-3`} inputMode="numeric" placeholder="CEP *" aria-label="CEP" required minLength={8} maxLength={9} value={dados.cep} onChange={muda("cep")} onBlur={(e) => buscarCep(e.target.value)} autoComplete="postal-code" />
+            <input className={`${campo} col-span-3`} placeholder="Bairro *" aria-label="Bairro" required value={dados.bairro} onChange={muda("bairro")} />
+            <input className={`${campo} col-span-4`} placeholder="Rua *" aria-label="Rua" required value={dados.logradouro} onChange={muda("logradouro")} autoComplete="address-line1" />
+            <input className={`${campo} col-span-2`} placeholder="Nº *" aria-label="Número" required value={dados.numero} onChange={muda("numero")} />
+            <input className={`${campo} col-span-6`} placeholder="Cidade *" aria-label="Cidade" required value={dados.cidade} onChange={muda("cidade")} autoComplete="address-level2" />
+            {aviso && <p className="col-span-6 text-sm text-white/60">{aviso}</p>}
+          </div>
+
+          <h2 className="mb-2 text-sm font-bold text-white/80">Quem vai receber?</h2>
+          <div className="mb-5 grid gap-3">
+            <input className={campo} placeholder="Nome da loja *" aria-label="Nome da loja" required minLength={2} value={dados.loja} onChange={muda("loja")} autoComplete="organization" />
+            <input className={campo} placeholder="Nome de quem vai receber o pedido *" aria-label="Nome de quem vai receber o pedido" required value={dados.responsavel} onChange={muda("responsavel")} autoComplete="name" />
+            <div>
+              <input className={campo} type="tel" inputMode="tel" autoComplete="tel" placeholder="Telefone com DDD (WhatsApp) *" aria-label="Telefone com DDD (WhatsApp)" required value={dados.whatsapp} onChange={(e) => setDados((d) => ({ ...d, whatsapp: mascaraWhatsapp(e.target.value) }))} />
+              <p className="mt-2 rounded-xl bg-amarelo/10 p-3 text-sm font-semibold text-amber-100 ring-1 ring-amarelo/30">
+                📞 Coloque o telefone correto: o entregador vai entrar em contato por esse número.
+              </p>
+            </div>
+          </div>
+
+          {erro && <p className="mb-4 rounded-xl bg-red-500/15 p-3 text-sm font-semibold text-red-200 ring-1 ring-red-500/30">{erro}</p>}
+          <button disabled={enviando} className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-gradient-to-br from-amarelo to-laranja text-lg font-extrabold text-roxo-escuro shadow-lg shadow-amarelo/20 disabled:opacity-60">
+            {enviando ? "Conferindo o endereço…" : "Ver catálogo e preços"}
+          </button>
+          <a href="/pedir" className="mt-4 block text-center text-sm font-semibold text-white/60">Não sou de Angra nem de Paraty</a>
+        </form>
+      </div>
+    );
+  }
+
   if (tela === "dados") {
     const entrega = tipo === "entrega";
     return (
@@ -449,7 +530,8 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
           <div className={editando ? "hidden" : "mb-5 grid gap-3"}>
             <input className={campo} type="tel" inputMode="tel" autoComplete="tel" placeholder="WhatsApp com DDD *" required value={dados.whatsapp} onChange={(e) => setDados((d) => ({ ...d, whatsapp: mascaraWhatsapp(e.target.value) }))} />
             <input className={campo} placeholder="Nome da loja *" required value={dados.loja} onChange={muda("loja")} autoComplete="organization" />
-            <input className={campo} placeholder="Seu nome" value={dados.responsavel} onChange={muda("responsavel")} autoComplete="name" />
+            <input className={campo} placeholder={semData ? "Nome de quem vai receber *" : "Seu nome"} required={semData} value={dados.responsavel} onChange={muda("responsavel")} autoComplete="name" />
+            {semData && <p className="text-xs font-semibold text-amber-100">📞 Confira o telefone: o entregador vai entrar em contato por esse número.</p>}
             <input className="hidden" tabIndex={-1} autoComplete="off" value={armadilha} onChange={(e) => setArmadilha(e.target.value)} aria-hidden />
           </div>
 
@@ -625,11 +707,17 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
             </p>
           )}
 
+          {precoRegiao && !editando && (
+            <p className="mt-3 rounded-xl bg-white/[0.05] p-3 text-xs text-white/70 ring-1 ring-white/10">
+              📍 Preços da tabela de Angra e Paraty, para entregas acima de {PRECO_ANGRA_PARATY.acima_de_km} km.
+            </p>
+          )}
+
           {erro && <p className="mt-4 rounded-xl bg-red-500/15 p-3 text-sm font-semibold text-red-200 ring-1 ring-red-500/30">{erro}</p>}
 
           <div className="fixed inset-x-0 bottom-0 z-20 border-t border-white/10 bg-[#2a0725]/95 p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] backdrop-blur">
             <button
-              disabled={enviando || escolhidos.length === 0}
+              disabled={enviando || escolhidos.length === 0 || (entrega && frete === "calculando")}
               className="mx-auto flex min-h-14 w-full max-w-2xl items-center justify-center rounded-2xl bg-gradient-to-br from-amarelo to-laranja text-lg font-extrabold text-roxo-escuro shadow-lg shadow-amarelo/20 disabled:opacity-50"
             >
               {enviando ? "Enviando…" : `${editando ? "Salvar alteração" : "Fazer pedido"} · ${formatarReais(total)}`}
@@ -643,27 +731,25 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
     );
   }
 
-  // promoção por caixa (ex.: R$ 2 a menos no açaí 10 L a partir de 10 caixas): mostra o preço de verdade de cada linha
-  const regraPromo = regras.find((r) => r.ativa && r.tipo === "valor_por_caixa" && r.tamanho_litros != null);
-  const promo = regraPromo
-    ? (() => {
-        const linhas = new Map<string, { linha: string; de: number; por: number }>();
-        for (const i of itens) {
-          if (Number(i.tamanho_litros) !== Number(regraPromo.tamanho_litros) || !(regraPromo.linha_ids ?? []).includes(i.linha_id)) continue;
-          const de = i.preco_centavos;
-          const atual = linhas.get(i.linha);
-          if (!atual || de < atual.de) linhas.set(i.linha, { linha: i.linha, de, por: de - Math.round(Number(regraPromo.valor)) });
-        }
-        const lista = [...linhas.values()].sort((a, b) => a.por - b.por);
-        return lista.length ? { minimo: regraPromo.qtd_minima, litros: Number(regraPromo.tamanho_litros), linhas: lista } : null;
-      })()
-    : null;
-  const caixasPromo = regraPromo
-    ? escolhidos.reduce((s, e) => {
-        const it = itens.find((i) => i.id === e.produto_id);
-        return it && Number(it.tamanho_litros) === Number(regraPromo.tamanho_litros) && (regraPromo.linha_ids ?? []).includes(it.linha_id) ? s + e.quantidade : s;
-      }, 0)
-    : 0;
+  // promoções por caixa (ex.: a menos no açaí 10 L a partir de 10 caixas): mostra o preço de verdade de cada linha
+  const promos = regras.flatMap((r) => {
+    if (!r.ativa || r.tipo !== "valor_por_caixa" || r.tamanho_litros == null) return [];
+    const cobertos = itens.filter((i) => Number(i.tamanho_litros) === Number(r.tamanho_litros) && (r.linha_ids ?? []).includes(i.linha_id));
+    if (!cobertos.length) return [];
+    // linhas com o mesmo preço aparecem uma vez só (ex.: sorvete premium e creme americano)
+    const linhas = new Map<number, { linha: string; de: number; por: number }>();
+    for (const i of cobertos) if (!linhas.has(i.preco_centavos)) linhas.set(i.preco_centavos, { linha: i.linha, de: i.preco_centavos, por: i.preco_centavos - Math.round(Number(r.valor)) });
+    const sorvete = cobertos.every((i) => i.categoria === "sorvete");
+    return [{
+      chave: r.nome,
+      minimo: r.qtd_minima,
+      litros: Number(r.tamanho_litros),
+      linhas: [...linhas.values()].sort((x, y) => x.por - y.por),
+      caixas: cobertos.reduce((n, i) => n + (qtd[i.id] ?? 0), 0),
+      nome: sorvete ? "sorvete" : "açaí",
+      foto: sorvete ? "/atacado/linha-sorvetes.jpg" : "/atacado/linha-acai.jpg",
+    }];
+  });
 
   return (
     <div>
@@ -685,6 +771,30 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
           </div>
         </div>
 
+        {/* região: quem é de Angra ou Paraty entra pelo cadastro e vê a tabela dele */}
+        {!editando && (abaRegiao || precoRegiao ? (
+          <div className="mt-3 flex items-center justify-between gap-3 rounded-2xl bg-amarelo/10 p-3 text-sm ring-1 ring-amarelo/30">
+            <span className="min-w-0">
+              <b className="block text-amarelo">📍 {precoRegiao ? "Preços de Angra e Paraty" : "Preço normal da tabela"}</b>
+              <span className="block text-xs text-white/70">
+                {tipo === "retirada" ? "Retirada na loja, para quem é de " : "Entrega em "}{[dados.bairro, dados.cidade].filter(Boolean).join(", ")}
+                {frete && frete !== "calculando" ? ` · ${String(frete.km).replace(".", ",")} km` : precoRegiao ? "" : " · a equipe confere a distância"}
+              </span>
+            </span>
+            <button type="button" onClick={() => setTela(abaRegiao ? "cadastro" : "dados")} className="shrink-0 font-bold text-amarelo underline">
+              Mudar
+            </button>
+          </div>
+        ) : (
+          <a href="/pedir/angra" className="mt-3 flex items-center justify-between gap-3 rounded-2xl bg-white/[0.06] p-3 text-sm ring-1 ring-amarelo/40">
+            <span>
+              <b className="block">📍 É de Angra ou Paraty?</b>
+              <span className="block text-xs text-white/65">Entre por aqui para ver os preços da sua região</span>
+            </span>
+            <span className="text-xl text-amarelo">›</span>
+          </a>
+        ))}
+
         {/* vitrine que passa sozinha */}
         <div className="mt-3">
           <Carrossel
@@ -694,23 +804,21 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
                 <span className="block text-sm font-semibold">no seu 1º pedido com {PRIMEIRO_PEDIDO.minimo_caixas} caixas ou mais, com entrega</span>
                 <span className="mt-1 block text-xs opacity-80">Soma com a promoção do açaí. Uma vez por loja.</span>
               </Slide>,
-              ...(promo
-                ? [
-                    <Slide key="acai" foto="/atacado/linha-acai.jpg" etiqueta="🔥 Promoção do açaí" cor="from-[#3d0b36]/95">
-                      <b className="block text-lg font-black leading-tight">
-                        Leve {promo.minimo} caixas de açaí e pague <span className="text-amarelo">{formatarReais(promo.linhas[0].de - promo.linhas[0].por)} a menos</span> em cada
-                      </b>
-                      <span className="mt-1.5 flex flex-wrap gap-1.5 text-[11px]">
-                        {promo.linhas.map((l) => (
-                          <span key={l.linha} className="rounded-lg bg-black/45 px-2 py-1 leading-tight">
-                            {l.linha.replace("Açaí ", "")} <s className="opacity-60">{formatarReais(l.de)}</s> <b className="text-amarelo">{formatarReais(l.por)}</b>
-                          </span>
-                        ))}
+              ...promos.map((p) => (
+                <Slide key={p.chave} foto={p.foto} etiqueta={`🔥 Promoção do ${p.nome}`} cor="from-[#3d0b36]/95">
+                  <b className="block text-lg font-black leading-tight">
+                    Leve {p.minimo} caixas de {p.nome} e pague <span className="text-amarelo">{formatarReais(p.linhas[0].de - p.linhas[0].por)} a menos</span> em cada
+                  </b>
+                  <span className="mt-1.5 flex flex-wrap gap-1.5 text-[11px]">
+                    {p.linhas.map((l) => (
+                      <span key={l.linha} className="rounded-lg bg-black/45 px-2 py-1 leading-tight">
+                        {l.linha.replace(/^(Açaí|Sorvete) /, "")} <s className="opacity-60">{formatarReais(l.de)}</s> <b className="text-amarelo">{formatarReais(l.por)}</b>
                       </span>
-                      <span className="mt-1 block text-[11px] opacity-80">Caixa de {promo.litros} L · pode misturar sabores</span>
-                    </Slide>,
-                  ]
-                : []),
+                    ))}
+                  </span>
+                  <span className="mt-1 block text-[11px] opacity-80">Caixa de {p.litros} L · pode misturar sabores</span>
+                </Slide>
+              )),
               <Slide key="sorvete" foto="/catalogo/sabores/ferrero-rocher.jpg" etiqueta="🍨 Sorvetes premium" cor="from-[#24061f]/95">
                 <b className="block text-xl font-black leading-tight">Ferrero, Ninho Trufado, Kinder, Pistache e muito mais</b>
                 <button type="button" onClick={() => setAba("sorvete")} className="mt-2 rounded-full bg-amarelo px-4 py-1.5 text-sm font-extrabold text-roxo-escuro">Ver sorvetes ›</button>
@@ -728,16 +836,11 @@ export default function Catalogo({ itens, regras, cartaoPct, hoje, whatsapp, hor
         </div>
 
         {/* quanto falta para cada promoção */}
-        {(promo || caixas > 0) && (
+        {(promos.length > 0 || caixas > 0) && (
           <div className="mt-3 space-y-2 rounded-2xl bg-white/[0.05] p-3 text-xs ring-1 ring-white/10">
-            {promo && (
-              <Progresso
-                rotulo={`Promoção do açaí (${promo.litros} L)`}
-                tem={caixasPromo}
-                meta={promo.minimo}
-                ok="Desconto do açaí garantido ✓"
-              />
-            )}
+            {promos.map((p) => (
+              <Progresso key={p.chave} rotulo={`Promoção do ${p.nome} (${p.litros} L)`} tem={p.caixas} meta={p.minimo} ok={`Desconto do ${p.nome} garantido ✓`} />
+            ))}
             {!editando && (
               <Progresso rotulo="Oferta de Verão (1º pedido)" tem={caixas} meta={PRIMEIRO_PEDIDO.minimo_caixas} ok="Caixas suficientes: o desconto aparece no fim ✓" />
             )}

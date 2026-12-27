@@ -14,9 +14,11 @@ import { diaACombinar, ROTA_DA_SEMANA, rotaDaSemanaAberta, semDataNoPedido } fro
 import { regiaoDoEndereco } from "@/lib/regras/regioes";
 import { distanciaAteCliente } from "@/lib/rota";
 import { codigoDoProduto } from "@/lib/regras/pedido-do-robo";
+import { ehAngraOuParaty, PRECO_ANGRA_PARATY, pagaPrecoDaRegiao, precoAngraParaty } from "@/lib/regras/preco-regiao";
 import { proximasRotas } from "@/lib/rotas-regiao";
 import { falasDaEquipe, montarHistorico, type MensagemHistorico } from "@/lib/regras/whatsapp";
 
+import { tabelaDoCliente } from "./preco-da-regiao";
 import { FAZER_PEDIDO, fazerPedido } from "./pedido-do-robo";
 
 export type { MensagemHistorico };
@@ -30,9 +32,17 @@ export const TABELAS = {
   acai: { link: `${SITE}/catalogo/tabela-acai.png`, legenda: "Tabela de preços do açaí 🍇" },
   sorvete: { link: `${SITE}/catalogo/tabela-sorvetes.png`, legenda: "Tabela de preços dos sorvetes 🍦" },
 } as const;
+/** As mesmas tabelas com o preço de Angra e Paraty acima de 74 km (lib/regras/preco-regiao). */
+export const TABELAS_REGIAO = {
+  acai: { link: `${SITE}/catalogo/tabela-acai-angra-paraty.png`, legenda: "Tabela de preços do açaí para Angra e Paraty 🍇" },
+  sorvete: { link: `${SITE}/catalogo/tabela-sorvetes-angra-paraty.png`, legenda: "Tabela de preços dos sorvetes para Angra e Paraty 🍦" },
+} as const;
 export type Imagem = { link: string; legenda: string };
 
 export const LINK_PEDIDO = `${SITE}/pedir?utm_source=whatsapp&utm_medium=vendedor_ia`;
+
+/** Aba de Angra e Paraty: o cliente faz o cadastro e já vê o preço do endereço dele. */
+export const LINK_PEDIDO_REGIAO = `${SITE}/pedir/angra?utm_source=whatsapp&utm_medium=vendedor_ia`;
 
 export type Contato = {
   id: string;
@@ -85,12 +95,22 @@ const DEGUSTACAO: Anthropic.Beta.BetaTool = {
   strict: true,
 };
 
+// onde o cliente está decide a tabela de preços (Angra e Paraty acima de 74 km têm a delas)
+const ONDE = {
+  cidade: { type: "string", description: "Cidade do cliente, se ele já disse ou está no contexto; senão, vazio" },
+  bairro: { type: "string", description: "Bairro do cliente, ou vazio" },
+  cep: { type: "string", description: "CEP do cliente, ou vazio" },
+} as const;
+
+const FALTA_BAIRRO =
+  "Cliente de Angra dos Reis: o preço depende do bairro, porque acima de 74 km vale outra tabela. Ainda não fale preço nem mande a tabela: pergunte o bairro ou o CEP e chame de novo. Se ele já disse e o mapa não achou, mande o link de Angra e Paraty, que confere o endereço e mostra o preço certo.";
+
 const FERRAMENTAS: Anthropic.Beta.BetaTool[] = [
   {
     name: "ver_catalogo",
     description:
-      "Lista os sabores e tamanhos de caixa à venda com o preço de cada caixa, as regras de desconto por quantidade, as faixas de taxa de entrega e o acréscimo do cartão. Use antes de falar qualquer preço, sabor ou desconto.",
-    input_schema: { type: "object", properties: {}, additionalProperties: false },
+      "Lista os sabores e tamanhos de caixa à venda com o preço de cada caixa, as regras de desconto por quantidade, as faixas de taxa de entrega e o acréscimo do cartão. Use antes de falar qualquer preço, sabor ou desconto. Os preços vêm certos para o lugar do cliente: diga a cidade, o bairro e o CEP que você souber.",
+    input_schema: { type: "object", properties: ONDE, required: ["cidade", "bairro", "cep"], additionalProperties: false },
     strict: true,
   },
   {
@@ -155,11 +175,11 @@ const FERRAMENTAS: Anthropic.Beta.BetaTool[] = [
   {
     name: "enviar_tabela_precos",
     description:
-      "Manda ao cliente a imagem da tabela de preços (açaí, sorvetes ou as duas). Use só depois de entender a dor do cliente (veja Como vender), ou quando ele pedir o preço pela segunda vez, junto com o link do catálogo. A imagem vai depois do seu texto: não repita a tabela inteira por escrito. Mande cada tabela uma vez só por conversa, a não ser que o cliente peça de novo.",
+      "Manda ao cliente a imagem da tabela de preços (açaí, sorvetes ou as duas). Use só depois de entender a dor do cliente (veja Como vender), ou quando ele pedir o preço pela segunda vez, junto com o link do catálogo. A imagem vai depois do seu texto: não repita a tabela inteira por escrito. Mande cada tabela uma vez só por conversa, a não ser que o cliente peça de novo. A tabela certa para o lugar do cliente é escolhida sozinha: diga a cidade, o bairro e o CEP que você souber.",
     input_schema: {
       type: "object",
-      properties: { qual: { type: "string", enum: ["acai", "sorvete", "as_duas"], description: "Qual tabela mandar" } },
-      required: ["qual"],
+      properties: { qual: { type: "string", enum: ["acai", "sorvete", "as_duas"], description: "Qual tabela mandar" }, ...ONDE },
+      required: ["qual", "cidade", "bairro", "cep"],
       additionalProperties: false,
     },
     strict: true,
@@ -250,7 +270,9 @@ Nunca fale preço, tabela, desconto, promoção, taxa de entrega nem mande o lin
 - Condição fora da regra (rota emergencial, fiado, preço especial, taxa combinada com a equipe): não use fazer_pedido, chame a equipe com o resumo.
 
 # Regras do negócio (não invente nada fora disso)
-- Link de pedido (o único que você manda): ${LINK_PEDIDO}
+- Link de pedido: ${LINK_PEDIDO}
+- Link de pedido para quem é de Angra dos Reis ou Paraty: ${LINK_PEDIDO_REGIAO} (lá ele faz o cadastro com CEP, quem vai receber e telefone, e vê o preço do endereço dele). Lembre de colocar o telefone certo, porque o entregador vai entrar em contato por ele. Só estes dois links de pedido existem.
+- PREÇO DE ANGRA E PARATY (REGRA DO DONO): acima de ${PRECO_ANGRA_PARATY.acima_de_km} km da loja, essa região tem tabela própria, com outros preços e outros descontos por caixa. Por isso, com cliente de Angra, saiba o bairro ou o CEP antes de falar preço, e use só os valores que ver_catalogo e enviar_tabela_precos derem para ele, mesmo que as instruções do dono citem outro valor. Se ele estranhar, explique que a viagem é longa. Não fale dessa tabela com quem é de outro lugar.
 - Tabela de preços em imagem: depois do diagnóstico, quando for a hora do preço, use enviar_tabela_precos (açaí, sorvete ou as duas) junto com o link de pedido. Não escreva a tabela inteira no texto.
 - Pedidos com pelo menos 1 dia de antecedência (não tem entrega no mesmo dia).
 - Rotas semanais: as entregas saem em rotas semanais por região, cada região no seu dia. Quando falar de dia de entrega ou o cliente for fechar, explique em 1 frase que, depois do pedido, a equipe confirma com ele o dia da rota da região. O dia escolhido no link é a preferência dele: nunca garanta a data.
@@ -325,14 +347,23 @@ async function respostasDoFormulario(leadId: string | null): Promise<string> {
 type Efeitos = { chamouEquipe: string | null; /** o robô ficou quieto nesta conversa */ pausou: boolean; etapa: string | null; imagens: Imagem[] };
 
 async function executar(nome: string, entrada: Record<string, string>, c: Contato, cfgRobo: ConfigRobo, efeitos: Efeitos): Promise<string> {
+  const onde = () => ({ cidade: entrada.cidade || c.cidade || "", bairro: entrada.bairro || "", cep: entrada.cep || "" });
   switch (nome) {
     case "enviar_tabela_precos": {
       const quais = entrada.qual === "as_duas" ? (["acai", "sorvete"] as const) : entrada.qual === "sorvete" ? (["sorvete"] as const) : (["acai"] as const);
-      for (const q of quais) if (!efeitos.imagens.some((i) => i.link === TABELAS[q].link)) efeitos.imagens.push({ ...TABELAS[q] });
-      return `Imagem enviada logo depois do seu texto: ${quais.map((q) => TABELAS[q].legenda).join(" e ")}. A arte não mostra a Promoção de Verão (R$ 40 no 1º pedido) nem o açaí sabor Leite: se fizer sentido, cite em 1 frase.`;
+      const vale = await tabelaDoCliente(c.whatsapp, onde());
+      if (vale === "falta_endereco") return FALTA_BAIRRO;
+      const tabelas = vale === "regiao" ? TABELAS_REGIAO : TABELAS;
+      for (const q of quais) if (!efeitos.imagens.some((i) => i.link === tabelas[q].link)) efeitos.imagens.push({ ...tabelas[q] });
+      return `Imagem enviada logo depois do seu texto: ${quais.map((q) => tabelas[q].legenda).join(" e ")}. A arte não mostra a Promoção de Verão (R$ 40 no 1º pedido)${
+        vale === "regiao" ? `. Os preços dela são os do cliente (Angra e Paraty acima de ${PRECO_ANGRA_PARATY.acima_de_km} km). Link de pedido dele: ${LINK_PEDIDO_REGIAO}` : " nem o açaí sabor Leite"
+      }: se fizer sentido, cite em 1 frase.`;
     }
     case "ver_catalogo": {
-      const [catalogo, regras, cfg, linhas] = await Promise.all([lerCatalogo(true), lerRegras(), lerConfig(), lerLinhas()]);
+      const vale = await tabelaDoCliente(c.whatsapp, onde());
+      if (vale === "falta_endereco") return FALTA_BAIRRO;
+      const [normais, regrasNormais, cfg, linhas] = await Promise.all([lerCatalogo(true), lerRegras(), lerConfig(), lerLinhas()]);
+      const { produtos: catalogo, regras } = vale === "regiao" ? precoAngraParaty(normais) : { produtos: normais, regras: regrasNormais };
       const nomeLinha = new Map(linhas.map((l) => [l.id, l.nome]));
       const produtos = catalogo
         .filter((p) => p.categoria !== "outros")
@@ -349,6 +380,7 @@ async function executar(nome: string, entrada: Record<string, string>, c: Contat
           ? [...cfg.taxa_entrega_faixas].sort((a, b) => a.ate_km - b.ate_km).map((f) => `até ${f.ate_km} km: ${formatarReais(f.valor_centavos)}`)
           : [`${formatarReais(cfg.taxa_entrega_por_km_centavos)} por km`];
       return [
+        vale === "regiao" ? `TABELA DE ANGRA E PARATY (entrega acima de ${PRECO_ANGRA_PARATY.acima_de_km} km). Estes são os preços deste cliente: não cite os da tabela normal. Só na retirada na loja vale o preço normal.` : "",
         "PRODUTOS (preço por caixa; o código entre colchetes é só para fazer_pedido, não mostre ao cliente):",
         ...produtos,
         "",
@@ -358,7 +390,7 @@ async function executar(nome: string, entrada: Record<string, string>, c: Contat
         `TAXA DE ENTREGA: ${faixas.join("; ")}. Pedido mínimo para entrega: 1 caixa a cada ${cfg.km_por_caixa} km (mínimo ${cfg.pedido_minimo_piso}).`,
         `ACIMA DE ${TAXA_LONGE.a_partir_km} KM: pedido abaixo do mínimo paga ${formatarReais(TAXA_LONGE.por_km_centavos)} por km de taxa (ex.: 176 km = ${formatarReais(176 * TAXA_LONGE.por_km_centavos)}). No mínimo ou acima, vale a tabela. Retirada em Itaguaí não paga taxa.`,
         `CARTÃO DE CRÉDITO: acréscimo de ${cfg.cartao_acrescimo_pct}%. Pix e dinheiro sem acréscimo.`,
-        `Pedido pelo link: ${LINK_PEDIDO}`,
+        `Pedido pelo link: ${vale === "regiao" || ehAngraOuParaty(onde()) ? LINK_PEDIDO_REGIAO : LINK_PEDIDO}`,
       ].join("\n");
     }
     case "calcular_entrega": {
@@ -381,6 +413,10 @@ async function executar(nome: string, entrada: Record<string, string>, c: Contat
           : ""
       }${
         entrada.logradouro ? "" : " (Cálculo pela cidade/bairro: o valor final sai com o endereço completo no pedido.)"
+      }${
+        pagaPrecoDaRegiao({ cidade: entrada.cidade, bairro: entrada.bairro }, km)
+          ? ` Preço: vale a tabela de Angra e Paraty (veja ver_catalogo com a cidade e o bairro). Link de pedido: ${LINK_PEDIDO_REGIAO}`
+          : ""
       }${
         semData
           ? " Região de Angra e Paraty: não fale o dia da entrega. Leve o cliente a fazer o pedido agora, que sai sem data; a equipe avisa com 1 dia de antecedência."

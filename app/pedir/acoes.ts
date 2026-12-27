@@ -12,13 +12,14 @@ import { motivoSemEntrega, proximoDiaComEntrega } from "@/lib/regras/funcionamen
 import { hojeSP, somarDias } from "@/lib/regras/horario";
 import { avisarEquipe } from "@/lib/push";
 import { NOTA_DIA_A_COMBINAR, semDataNoPedido } from "@/lib/regras/rota-semanal";
-import { avisarPedidoNovo, criarPedidoCatalogo, dataExiste, ErroDoCliente, lojaDe, notaPrimeiroPedido, semEntrega, temDireitoPrimeiroPedido } from "@/lib/pedido-catalogo";
+import { avisarPedidoNovo, criarPedidoCatalogo, dataExiste, ErroDoCliente, lojaDe, notaPrimeiroPedido, PrecoDaRegiaoNaoVisto, semEntrega, temDireitoPrimeiroPedido } from "@/lib/pedido-catalogo";
 import { rotaDoPedido } from "@/lib/rotas-regiao";
 import { distanciaAteCliente } from "@/lib/rota";
 import { foraDoRaio, pedidoMinimo, taxaAbaixoDoMinimo, taxaEntregaSugerida } from "@/lib/regras/entrega";
 import { lerOrigem } from "@/lib/regras/lead";
 import { calcularPedido } from "@/lib/regras/pedido";
-import { normalizarWhatsapp } from "@/lib/regras/telefone";
+import { entregaPagaPrecoDaRegiao, NOTA_PRECO_REGIAO, pagaPrecoDaRegiao, PRECO_ANGRA_PARATY, precoAngraParaty } from "@/lib/regras/preco-regiao";
+import { formatarWhatsapp, normalizarWhatsapp } from "@/lib/regras/telefone";
 import { descontoPrimeiroPedido, PRIMEIRO_PEDIDO } from "@/lib/regras/primeiro-pedido";
 
 const Entrada = z.object({
@@ -37,6 +38,8 @@ const Entrada = z.object({
   observacoes: z.string().trim().max(500).optional().default(""),
   itens: z.array(z.object({ produto_id: z.uuid(), quantidade: z.number().int().min(0).max(500) })).max(100),
   busca: z.string().max(2000).optional().default(""),
+  /** a tela estava com o preço de Angra e Paraty? */
+  preco_regiao: z.boolean().optional(),
   inicio: z.number().int().nonnegative(),
   armadilha: z.string().optional().default(""),
 });
@@ -44,7 +47,7 @@ const Entrada = z.object({
 export type EntradaPedidoCatalogo = z.input<typeof Entrada>;
 export type ResultadoPedidoCatalogo =
   | { ok: true; codigo: string; numero: number; mensagem: string }
-  | { ok: false; erro: string };
+  | { ok: false; erro: string; /** a tela passa para o preço da região */ preco_regiao?: true };
 
 const MAX_POR_HORA = 6;
 
@@ -70,7 +73,13 @@ export async function enviarPedidoCatalogo(entrada: EntradaPedidoCatalogo): Prom
 
   try {
     // confere antes de tudo e grava (preço, taxa, 1º pedido e dia ficam em lib/pedido-catalogo)
-    const r = await criarPedidoCatalogo(d, { origem: lerOrigem(d.busca), ipHash });
+    const r = await criarPedidoCatalogo(d, {
+      origem: lerOrigem(d.busca),
+      ipHash,
+      viuPrecoRegiao: d.preco_regiao,
+      // rota longa: o entregador liga para quem vai receber
+      nota: d.tipo === "entrega" && d.responsavel && semDataNoPedido(d) ? `👤 Quem vai receber: ${d.responsavel} · ${formatarWhatsapp(normalizarWhatsapp(d.whatsapp) ?? d.whatsapp)}` : "",
+    });
     const base = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("host") ?? ""}`;
     const mensagem = mensagemPedidoCatalogo({
       numero: r.numero,
@@ -87,6 +96,7 @@ export async function enviarPedidoCatalogo(entrada: EntradaPedidoCatalogo): Prom
     after(() => avisarPedidoNovo(r, d.loja));
     return { ok: true, codigo: r.codigo, numero: r.numero, mensagem };
   } catch (e) {
+    if (e instanceof PrecoDaRegiaoNaoVisto) return { ok: false, erro: e.message, preco_regiao: true };
     if (e instanceof ErroDoCliente) return { ok: false, erro: e.message };
     console.error(e);
     return { ok: false, erro: "Não deu para enviar agora. Tente de novo em instantes ou chame no WhatsApp." };
@@ -105,7 +115,7 @@ const Alteracao = z.object({
 export type EntradaAlteracao = z.input<typeof Alteracao>;
 
 /** Notas automáticas que são refeitas a cada alteração (as outras linhas da observação ficam). */
-const NOTA_REFEITA = /^(📅 Dia a combinar|Abaixo do mínimo|1º pedido abaixo do mínimo|Taxa de entrega a definir|✏️ Alterado pelo cliente|Obs\. na alteração|🎁 Desconto de 1º pedido|Sem desconto de 1º pedido)/;
+const NOTA_REFEITA = /^(📅 Dia a combinar|📍 Preço de Angra e Paraty|Abaixo do mínimo|1º pedido abaixo do mínimo|Taxa de entrega a definir|✏️ Alterado pelo cliente|Obs\. na alteração|🎁 Desconto de 1º pedido|Sem desconto de 1º pedido)/;
 
 /**
  * O cliente corrige o próprio pedido pelo link de acompanhamento. Só vale enquanto o pedido está "novo"
@@ -129,13 +139,13 @@ export async function alterarPedidoCatalogo(entrada: EntradaAlteracao): Promise<
       const [p] = await q<{
         id: string; numero: number; status: string; observacoes: string | null; data: string; cliente_id: string;
         distancia_km: number | null; pedido_minimo_manual: number | null; nome_loja: string; bairro: string | null; cidade: string | null;
-        whatsapp: string | null; cep: string | null; logradouro: string | null; numero_end: string | null; novo_na_promo: boolean;
+        whatsapp: string | null; cep: string | null; logradouro: string | null; numero_end: string | null; novo_na_promo: boolean; depois_da_regra: boolean;
       }>(
         `select p.id, p.numero, p.status, p.observacoes, p.data_agendada::text as data, p.cliente_id, c.distancia_km, c.pedido_minimo_manual, c.nome_loja, c.bairro, c.cidade,
-                c.whatsapp, c.cep, c.logradouro, c.numero as numero_end, p.criado_em >= $2::timestamptz as novo_na_promo
+                c.whatsapp, c.cep, c.logradouro, c.numero as numero_end, p.criado_em >= $2::timestamptz as novo_na_promo, p.criado_em >= $3::timestamptz as depois_da_regra
            from pedidos p join clientes c on c.id = p.cliente_id
           where p.codigo_acompanhamento = $1 and p.canal = 'catalogo' for update of p`,
-        [d.codigo, PRIMEIRO_PEDIDO.desde],
+        [d.codigo, PRIMEIRO_PEDIDO.desde, PRECO_ANGRA_PARATY.desde],
       );
       if (!p) throw new ErroDoCliente("Pedido não encontrado.");
       if (p.status !== "novo") throw new ErroDoCliente("Este pedido já foi confirmado. Para mudar, fale com a gente no WhatsApp.");
@@ -145,6 +155,11 @@ export async function alterarPedidoCatalogo(entrada: EntradaAlteracao): Promise<
       if (motivoSemEntrega(d.data)) throw new ErroDoCliente(semEntrega(d.data));
       // trocar de dia só para amanhã em diante (manter o dia que já estava pode)
       if (d.data !== p.data && d.data <= hoje) throw new ErroDoCliente("Os pedidos são com 1 dia de antecedência: escolha de amanhã em diante.");
+
+      // na alteração o endereço é o do cadastro
+      const naRegiao = d.tipo === "entrega" && p.depois_da_regra && pagaPrecoDaRegiao(p, p.distancia_km);
+      const especial = naRegiao ? precoAngraParaty(catalogo) : null;
+      const precos = especial ? new Map(especial.produtos.map((x) => [x.id, x])) : produtos;
 
       // pedido feito antes da promoção existir não ganha o desconto ao ser alterado
       const direito1 = p.novo_na_promo && (await temDireitoPrimeiroPedido(q, {
@@ -165,8 +180,8 @@ export async function alterarPedidoCatalogo(entrada: EntradaAlteracao): Promise<
             hora_agendada: null,
             desconto_pedido_centavos,
           },
-          produtos,
-          regras,
+          precos,
+          especial?.regras ?? regras,
           cfg,
         );
       let calc = calcular(0);
@@ -179,6 +194,7 @@ export async function alterarPedidoCatalogo(entrada: EntradaAlteracao): Promise<
       const era1Abaixo = (p.observacoes ?? "").split("\n").some((l) => l.startsWith("1º pedido abaixo do mínimo"));
       const notas = [
         semData ? NOTA_DIA_A_COMBINAR : "",
+        naRegiao ? NOTA_PRECO_REGIAO : "",
         ...(p.observacoes ?? "").split("\n").filter((l) => l && !NOTA_REFEITA.test(l)),
         d.observacoes ? `Obs. na alteração: ${d.observacoes}` : "",
         calc.abaixo_do_minimo
@@ -257,6 +273,21 @@ const EnderecoEntrega = z.object({
   cidade: z.string().max(80).default(""),
   uf: z.string().max(2).default(""),
 });
+
+/** O endereço paga o preço de Angra e Paraty? Com o WhatsApp de quem já é cliente, vale a distância do cadastro (igual ao gravar). */
+export async function conferirPrecoRegiao(endereco: z.input<typeof EnderecoEntrega> & { whatsapp?: string }): Promise<{ entrega: ResultadoEntrega; preco_regiao: boolean }> {
+  const entrega = await calcularEntrega(endereco);
+  const v = EnderecoEntrega.safeParse(endereco);
+  if (!v.success) return { entrega, preco_regiao: false };
+  const whatsapp = normalizarWhatsapp(String(endereco.whatsapp ?? "").slice(0, 30));
+  const cadastro = whatsapp
+    ? await consultarUm<{ cidade: string | null; bairro: string | null; distancia_km: number | null }>(
+        `select cidade, bairro, distancia_km from clientes where whatsapp = $1 and not loja_propria and not consumidor_final`,
+        [whatsapp],
+      )
+    : null;
+  return { entrega, preco_regiao: entregaPagaPrecoDaRegiao(cadastro, v.data, entrega?.km ?? null) };
+}
 
 /** Prévia da entrega no catálogo: km pela rua, taxa e pedido mínimo para o endereço digitado. */
 export async function calcularEntrega(endereco: z.input<typeof EnderecoEntrega>): Promise<ResultadoEntrega> {
