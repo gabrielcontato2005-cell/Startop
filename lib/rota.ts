@@ -1,4 +1,5 @@
 import "server-only";
+import { kmReta } from "@/lib/regras/rota-dia";
 
 // Distância de carro da loja até o cliente, para a taxa e o pedido mínimo da entrega.
 // Com GOOGLE_MAPS_API_KEY usa o Google Maps (Distance Matrix). Sem a chave, usa mapas
@@ -30,15 +31,23 @@ async function json(url: string, ms = 6000) {
   return r.json();
 }
 
-async function buscarPonto(params: Record<string, string>): Promise<Ponto | null> {
-  const r = (await json(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=br&${new URLSearchParams(params)}`)) as {
+async function buscarPontos(params: Record<string, string>, limite = 1): Promise<Ponto[]> {
+  const r = (await json(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=${limite}&countrycodes=br&${new URLSearchParams(params)}`)) as {
     lat: string;
     lon: string;
   }[];
-  return r[0] ? { lat: Number(r[0].lat), lng: Number(r[0].lon) } : null;
+  return r.map((x) => ({ lat: Number(x.lat), lng: Number(x.lon) }));
 }
 
-/** Acha o ponto no mapa gratuito: rua com número; senão só a rua; senão o bairro; senão a cidade. */
+const buscarPonto = async (params: Record<string, string>): Promise<Ponto | null> => (await buscarPontos(params))[0] ?? null;
+
+/** Rua mais longe que isso do bairro (linha reta) é outra rua com o mesmo nome. */
+const KM_RUA_DO_BAIRRO = 8;
+
+/**
+ * Acha o ponto no mapa gratuito: rua com número; senão só a rua; senão o bairro; senão a cidade.
+ * O mapa procura a rua na cidade inteira, e o mesmo nome se repete em bairros a 40 km um do outro (Angra): só vale a rua perto do bairro.
+ */
 async function pontoGratis(endereco: Endereco | string): Promise<Ponto | null> {
   const texto = typeof endereco === "string" ? endereco : textoEndereco(endereco);
   if (cachePonto.has(texto)) return cachePonto.get(texto)!;
@@ -46,17 +55,24 @@ async function pontoGratis(endereco: Endereco | string): Promise<Ponto | null> {
   if (typeof endereco === "string") p = await buscarPonto({ q: endereco });
   else {
     const local = { city: endereco.cidade ?? "", state: endereco.uf ?? "" };
-    const tentativas: Record<string, string>[] = [];
+    const daCidade = { q: [endereco.cidade, endereco.uf].filter(Boolean).join(", ") };
+    // "Centro" o mapa confunde com outros lugares: o centro é o próprio ponto da cidade
+    const ehCentro = /^\s*centro\s*$/i.test(endereco.bairro ?? "");
+    const bairro =
+      ehCentro && local.city
+        ? await buscarPonto(daCidade)
+        : endereco.bairro
+          ? await buscarPonto({ q: [endereco.bairro, endereco.cidade, endereco.uf].filter(Boolean).join(", ") })
+          : null;
     if (endereco.logradouro && local.city) {
-      if (endereco.numero) tentativas.push({ street: `${endereco.numero} ${endereco.logradouro}`, ...local });
-      tentativas.push({ street: endereco.logradouro, ...local });
+      const ruas = [...(endereco.numero ? [`${endereco.numero} ${endereco.logradouro}`] : []), endereco.logradouro];
+      for (const street of ruas) {
+        const achadas = await buscarPontos({ street, ...local }, bairro ? 20 : 1);
+        p = bairro ? (achadas.map((x) => ({ x, km: kmReta(x, bairro) })).filter((r) => r.km <= KM_RUA_DO_BAIRRO).sort((m, n) => m.km - n.km)[0]?.x ?? null) : (achadas[0] ?? null);
+        if (p) break;
+      }
     }
-    if (endereco.bairro) tentativas.push({ q: [endereco.bairro, endereco.cidade, endereco.uf].filter(Boolean).join(", ") });
-    if (local.city) tentativas.push({ q: [endereco.cidade, endereco.uf].filter(Boolean).join(", ") });
-    for (const t of tentativas) {
-      p = await buscarPonto(t);
-      if (p) break;
-    }
+    p ??= bairro ?? (local.city ? await buscarPonto(daCidade) : null);
   }
   cachePonto.set(texto, p);
   return p;
