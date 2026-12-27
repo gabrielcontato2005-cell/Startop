@@ -66,8 +66,9 @@ export default async function AvisarDaRota({ searchParams }: PageProps<"/whatsap
         </p>
         {depois.length > 0 && (
           <p className="text-sm opacity-80">
-            Quem escreveu nas últimas 24 horas recebe na hora. Para os outros {depois.length}, a Meta precisa aprovar a mensagem antes ({STATUS[status] ?? status}).
-            {aprovado ? "" : " Quando aprovar, volte aqui e toque em enviar de novo."}
+            {aprovado
+              ? "A Meta já aprovou a mensagem: todos recebem na hora."
+              : `Quem escreveu nas últimas 24 horas recebe na hora. Os demais (${depois.length}) só depois que a Meta aprovar a mensagem (${STATUS[status] ?? status}). Quando aprovar, volte aqui e toque em enviar de novo.`}
           </p>
         )}
         {aberta ? (

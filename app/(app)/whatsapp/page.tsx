@@ -78,8 +78,8 @@ export default async function Whatsapp({ searchParams }: PageProps<"/whatsapp">)
     <Pagina
       titulo="WhatsApp"
       voltar="/mais"
-      acao={
-        <div className="flex gap-2">
+    >
+        <div className="mb-4 flex flex-wrap gap-2">
           <Link href="/whatsapp/degustacoes" className="whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium text-violet-200 ring-1 ring-violet-400/40">
             🍨 Degustação{degustacoes ? ` (${degustacoes})` : ""}
           </Link>
@@ -102,8 +102,6 @@ export default async function Whatsapp({ searchParams }: PageProps<"/whatsapp">)
             </Link>
           )}
         </div>
-      }
-    >
       <AtualizarSozinho />
       <div className="mb-3">
         {!prontos ? (
