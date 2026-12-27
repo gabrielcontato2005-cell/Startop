@@ -4,9 +4,11 @@ import { Abas, BotaoLink, Cartao, Etiqueta, Pagina, Vazio } from "@/components/u
 import { NOME_CLIENTE_SQL, PAGAMENTO, ROTULO_AVANCAR, STATUS, proximoStatus } from "@/lib/dados";
 import { consultar } from "@/lib/db";
 import { formatarReais } from "@/lib/regras/dinheiro";
+import { digitosDaBusca, palavrasDaBusca, semAcentoSql } from "@/lib/regras/busca";
 import { dataValida, formatarData, hojeSP, somarDias } from "@/lib/regras/horario";
 import { exigirUsuario } from "@/lib/sessao";
 import { BotaoAvancar } from "./botoes-status";
+import { BuscaPedidos } from "./busca";
 
 export const metadata = { title: "Pedidos" };
 
@@ -29,7 +31,9 @@ export default async function Pedidos({ searchParams }: PageProps<"/pedidos">) {
   const hoje = hojeSP();
   const data = dataValida(sp.data) ? sp.data : hoje;
   const filtro = typeof sp.filtro === "string" && FILTROS.some((f) => f.valor === sp.filtro) ? sp.filtro : "abertos";
-  const todosOsDias = TODOS_OS_DIAS.includes(filtro);
+  const busca = typeof sp.q === "string" ? sp.q.trim().slice(0, 80) : "";
+  // procurando um cliente: todos os pedidos dele, de qualquer dia e situação
+  const todosOsDias = !!busca || TODOS_OS_DIAS.includes(filtro);
   const pedidos = await consultar<{
     id: string; numero: number; nome_loja: string; bairro: string | null; tipo: string; data_agendada: string; hora_agendada: string | null;
     status: string; status_pagamento: string; total_caixas: number; total_centavos: number; pago_centavos: number; canal: string;
@@ -39,7 +43,12 @@ export default async function Pedidos({ searchParams }: PageProps<"/pedidos">) {
             p.status, p.status_pagamento, p.total_caixas, p.total_centavos, p.pago_centavos, p.canal,
             p.fiado, p.desconto_centavos, (c.loja_propria or c.consumidor_final) as especial
        from pedidos p join clientes c on c.id = p.cliente_id
-      where case $2
+      where case when $4 then
+              (cardinality($5::text[]) > 0 and not exists (
+                select 1 from unnest($5::text[]) as palavra
+                 where position(palavra in ${semAcentoSql("concat_ws(' ', c.nome_loja, c.responsavel, p.comprador_nome, substring(p.observacoes from 'Nome informado no catálogo: ([^\n]*)'))")}) = 0))
+              or ($6 <> '' and (p.numero::text = $6 or (length($6) >= 4 and regexp_replace(concat_ws(' ', c.whatsapp, p.comprador_telefone), '[^0-9 ]', '', 'g') like '%' || $6 || '%')))
+            else case $2
               when 'a_receber' then p.status not in ('novo', 'cancelado') and p.status_pagamento <> 'pago'
               when 'novos' then p.status = 'novo'
               when 'confirmados' then p.status not in ('novo', 'entregue', 'cancelado')
@@ -48,17 +57,18 @@ export default async function Pedidos({ searchParams }: PageProps<"/pedidos">) {
                 when 'entregues' then p.status = 'entregue'
                 when 'cancelados' then p.status = 'cancelado'
                 else true end
-            end
+            end end
       -- confirmados: de hoje para a frente primeiro; os de dias passados sem baixa ficam no fim, do mais recente ao mais antigo
-      order by case when $2 = 'confirmados' and p.data_agendada < $3 then 1 else 0 end,
+      order by case when $4 then p.data_agendada end desc, case when $4 then p.numero end desc,
+               case when $2 = 'confirmados' and p.data_agendada < $3 then 1 else 0 end,
                case when $2 = 'confirmados' and p.data_agendada < $3 then p.data_agendada end desc,
                case when $2 in ('a_receber', 'novos', 'confirmados') then p.data_agendada end, p.hora_agendada nulls last, p.numero
       limit 300`,
-    [data, filtro, hoje],
+    [data, filtro, hoje, !!busca, palavrasDaBusca(busca), digitosDaBusca(busca)],
   );
 
   const qs = (d: string, f = filtro) => `/pedidos?data=${d}&filtro=${f}`;
-  const total = pedidos.filter((p) => p.status !== "cancelado").reduce((s, p) => s + (filtro === "a_receber" ? p.total_centavos - p.pago_centavos : p.total_centavos), 0);
+  const total = pedidos.filter((p) => p.status !== "cancelado").reduce((s, p) => s + (filtro === "a_receber" && !busca ? p.total_centavos - p.pago_centavos : p.total_centavos), 0);
 
   /** Título do grupo na aba Confirmados: o dia, ou um só grupo para os que passaram da data sem baixa. */
   const grupo = (d: string) =>
@@ -69,6 +79,7 @@ export default async function Pedidos({ searchParams }: PageProps<"/pedidos">) {
       titulo="Pedidos"
       acao={u.perfil !== "entregador" ? <BotaoLink href="/pedidos/novo?avulsa=1" estilo="secundario">Venda avulsa</BotaoLink> : undefined}
     >
+      <BuscaPedidos inicial={busca} data={data} filtro={filtro} />
       {!todosOsDias && (
         <div className="mb-3 flex items-center gap-2">
           <Link href={qs(somarDias(data, -1))} className="rounded-xl bg-white/[0.06] px-4 py-2.5 text-lg ring-1 ring-white/10" aria-label="Dia anterior">‹</Link>
@@ -82,17 +93,21 @@ export default async function Pedidos({ searchParams }: PageProps<"/pedidos">) {
       {data !== hoje && !todosOsDias && (
         <Link href={qs(hoje)} className="mb-3 block text-center text-sm font-medium text-violet-300">Voltar para hoje</Link>
       )}
-      <Abas ativo={filtro} itens={FILTROS.map((f) => ({ ...f, href: qs(data, f.valor) }))} />
+      {busca ? (
+        <Link href={qs(data)} className="mb-3 block text-center text-sm font-medium text-violet-300">Limpar busca e voltar para a lista</Link>
+      ) : (
+        <Abas ativo={filtro} itens={FILTROS.map((f) => ({ ...f, href: qs(data, f.valor) }))} />
+      )}
       <p className="mb-3 text-sm text-white/60">
-        {pedidos.length} pedido{pedidos.length === 1 ? "" : "s"} · {filtro === "a_receber" ? "a receber " : ""}
+        {pedidos.length} pedido{pedidos.length === 1 ? "" : "s"} · {busca ? `de "${busca}", todos os dias · ` : filtro === "a_receber" ? "a receber " : ""}
         <b>{formatarReais(total)}</b>
       </p>
       {pedidos.length === 0 ? (
-        <Vazio>Nenhum pedido {filtro === "a_receber" ? "a receber" : filtro === "novos" ? "esperando confirmação" : filtro === "confirmados" ? "confirmado em andamento" : `em ${formatarData(data)}`}.</Vazio>
+        <Vazio>Nenhum pedido {busca ? `encontrado para "${busca}"` : filtro === "a_receber" ? "a receber" : filtro === "novos" ? "esperando confirmação" : filtro === "confirmados" ? "confirmado em andamento" : `em ${formatarData(data)}`}.</Vazio>
       ) : (
         <div className="space-y-3">
           {pedidos.map((p, i) => {
-            const titulo = filtro === "confirmados" && (i === 0 || grupo(pedidos[i - 1].data_agendada) !== grupo(p.data_agendada)) ? grupo(p.data_agendada) : null;
+            const titulo = !busca && filtro === "confirmados" && (i === 0 || grupo(pedidos[i - 1].data_agendada) !== grupo(p.data_agendada)) ? grupo(p.data_agendada) : null;
             const prox = proximoStatus(p.status, p.tipo);
             const pode = prox && (u.perfil !== "entregador" || ["saiu_para_entrega", "entregue"].includes(prox));
             return (
@@ -121,7 +136,7 @@ export default async function Pedidos({ searchParams }: PageProps<"/pedidos">) {
                       {p.status !== "cancelado" && <Etiqueta cor={PAGAMENTO[p.status_pagamento].cor}>{PAGAMENTO[p.status_pagamento].nome}</Etiqueta>}
                     </div>
                   </Link>
-                  {pode && filtro !== "a_receber" && (
+                  {pode && (busca || filtro !== "a_receber") && (
                     <div className="border-t border-white/5 px-4 py-2">
                       <BotaoAvancar
                         id={p.id} status={prox!} rotulo={`${ROTULO_AVANCAR[prox!]} →`}
