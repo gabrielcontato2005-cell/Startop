@@ -237,6 +237,16 @@ export function primeiroNome(nome: string | null | undefined): string {
 
 export type MensagemHistorico = { direcao: "entrada" | "saida"; autor: string; texto: string | null; tipo: string; criado_em: string; /** mensagem do cliente ainda sem resposta */ pendente?: boolean };
 
+/** O que a equipe já disse ao cliente, para o robô não falar outra coisa depois. Vazio se ninguém da equipe escreveu. */
+export function falasDaEquipe(h: MensagemHistorico[], limite = 6): string {
+  const falas = h.filter((m) => m.direcao === "saida" && m.autor === "equipe" && m.texto?.trim()).slice(-limite);
+  if (!falas.length) return "";
+  return [
+    "ATENÇÃO, uma pessoa da equipe já escreveu nesta conversa. O que ela disse vale mais que as suas regras e que o que você disse antes. Continue a partir daí, sem contradizer, sem repetir e sem oferecer de novo o que ela já resolveu:",
+    ...falas.map((m) => `- "${m.texto!.trim().replace(/\s+/g, " ").slice(0, 300)}"`),
+  ].join("\n");
+}
+
 /**
  * Histórico do banco no formato do Claude: cliente = user; robô, equipe e follow-up = assistant.
  * O que o cliente escreveu e ainda não foi respondido vai para o fim, mesmo que tenha chegado enquanto o robô

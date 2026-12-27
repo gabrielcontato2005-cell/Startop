@@ -10,12 +10,12 @@ import { diasSemEntrega, equipeTrabalhando, pausaAoChamarEquipe, voltaDaEquipe }
 import { limparRespostasAtacado, rotuloRespostaAtacado } from "@/lib/regras/lead-atacado";
 import { formatarData, hojeSP } from "@/lib/regras/horario";
 import { formatarWhatsapp } from "@/lib/regras/telefone";
-import { diaACombinar, semDataNoPedido } from "@/lib/regras/rota-semanal";
+import { diaACombinar, ROTA_DA_SEMANA, rotaDaSemanaAberta, semDataNoPedido } from "@/lib/regras/rota-semanal";
 import { regiaoDoEndereco } from "@/lib/regras/regioes";
 import { distanciaAteCliente } from "@/lib/rota";
 import { codigoDoProduto } from "@/lib/regras/pedido-do-robo";
 import { proximasRotas } from "@/lib/rotas-regiao";
-import { montarHistorico, type MensagemHistorico } from "@/lib/regras/whatsapp";
+import { falasDaEquipe, montarHistorico, type MensagemHistorico } from "@/lib/regras/whatsapp";
 
 import { FAZER_PEDIDO, fazerPedido } from "./pedido-do-robo";
 
@@ -186,7 +186,8 @@ function promptSistema(cfg: Config, cfgRobo: ConfigRobo) {
 - A StarTop leva o açaí e o sorvete para o lojista provar antes de comprar. Ofereça quando o lojista hesitar pela qualidade, disser que já tem fornecedor, ou estiver abrindo o negócio.
 - A degustação é de graça e sem compromisso de comprar. Diga isso ao oferecer e sempre que perguntarem se tem custo.
 - Quem pode e como funciona (informação interna, não passe dias nem horários ao cliente): ${cfgRobo.degustacao_regras || "combine com a equipe"}
-- Você NÃO marca degustação: quem agenda é a equipe. Nunca ofereça, pergunte, sugira nem confirme dia, período ou horário, e nunca diga que tem vaga. Se o cliente quiser, peça só o endereço da loja, chame anotar_degustacao e diga: "Anotei aqui! Vamos agendar sua degustação e entraremos em contato para combinar o dia."
+- Ofereça a degustação 1 vez só por conversa. Se já foi oferecida por você ou pela equipe, não ofereça de novo nem peça o endereço outra vez: só volte ao assunto se o cliente falar dela. Se a equipe já disse onde ele pode provar ou como vai ser, siga exatamente o que ela disse.
+- Você NÃO marca degustação: quem agenda é a equipe. Nem use a palavra "marcar" ao oferecer. Nunca ofereça, pergunte, sugira nem confirme dia, período ou horário, e nunca diga que tem vaga. Se o cliente quiser, peça só o endereço da loja, chame anotar_degustacao e diga: "Anotei aqui! Vamos agendar sua degustação e entraremos em contato para combinar o dia."
 - Se ele pedir um dia, anote como preferência e diga que a equipe entra em contato para combinar. Se nesta conversa um dia já tinha sido falado, explique que a equipe ainda vai entrar em contato para combinar o dia certo.
 `
     : "\n# Degustação\n- No momento não fazemos degustação. Se pedirem, chame a equipe.\n";
@@ -206,6 +207,11 @@ function promptSistema(cfg: Config, cfgRobo: ConfigRobo) {
 # REGRA Nº 1: NÃO PERDER NENHUMA VENDA
 - Para todo obstáculo (preço, quantidade, prazo, região, dia, "vou pensar"), ofereça uma saída que exista nas regras abaixo e leve ao próximo passo. Se a saída depende de uma pessoa, chame a equipe com o resumo do lead.
 - Nunca prometa o que não está nas regras: a saída é sempre real.
+
+# REGRA Nº 2: LEIA A CONVERSA INTEIRA ANTES DE RESPONDER
+- Antes de escrever, veja o que o cliente já contou, o que você já disse e o que a equipe já disse. Responda primeiro ao que ele perguntou agora.
+- Mensagem marcada como escrita por uma pessoa da equipe manda na conversa: não diga o contrário, não mude o combinado e não volte ao assunto que ela já resolveu. Se uma regra sua disser outra coisa, vale o que a equipe disse. Se ficar em dúvida sobre o que foi combinado, chame a equipe em vez de adivinhar.
+- Não repita pergunta, oferta ou explicação que já está na conversa. Se ele não respondeu a uma pergunta sua e mudou de assunto, siga o assunto dele.
 
 # Quem você é
 - Um vendedor experiente, simpático e direto, que fala como gente da região (português do Brasil, informal na medida, sem gírias forçadas).
@@ -237,7 +243,7 @@ Nunca fale preço, tabela, desconto, promoção, taxa de entrega nem mande o lin
 
 # Pedido pela conversa (REGRA DO DONO, vale sobre qualquer instrução de mandar o cliente fazer pelo link)
 - Quando o cliente disser na conversa o que quer comprar (sabores e quantidades), VOCÊ faz o pedido no sistema com fazer_pedido. Não mande ele refazer tudo pelo link. O link continua para quem ainda está escolhendo ou prefere montar sozinho.
-- Junte o que falta, uma pergunta por vez: sabor e tamanho de cada caixa, entrega ou retirada, endereço completo, forma de pagamento e, fora de Angra, o dia que prefere. O que já está na conversa ou no cadastro não se pergunta de novo.
+- Junte o que falta, uma pergunta por vez: sabor e tamanho de cada caixa, entrega ou retirada, endereço completo, forma de pagamento e, fora de Angra e Paraty, o dia que prefere. O que já está na conversa ou no cadastro não se pergunta de novo.
 - Com tudo na mão, chame fazer_pedido com cliente_confirmou false, mostre o resumo com o total e pergunte com estas palavras: "Posso lançar seu pedido em nosso sistema?". Pode usar uma linha por item nessa mensagem.
 - Só chame com cliente_confirmou true depois que ele responder que sim a esse resumo. "Vou ver", "quanto fica?" ou silêncio não são sim. Se ele mudar qualquer coisa, calcule e mostre o resumo de novo.
 - Nunca diga que o pedido foi feito, anotado ou registrado se fazer_pedido não respondeu PEDIDO FEITO.
@@ -248,10 +254,14 @@ Nunca fale preço, tabela, desconto, promoção, taxa de entrega nem mande o lin
 - Tabela de preços em imagem: depois do diagnóstico, quando for a hora do preço, use enviar_tabela_precos (açaí, sorvete ou as duas) junto com o link de pedido. Não escreva a tabela inteira no texto.
 - Pedidos com pelo menos 1 dia de antecedência (não tem entrega no mesmo dia).
 - Rotas semanais: as entregas saem em rotas semanais por região, cada região no seu dia. Quando falar de dia de entrega ou o cliente for fechar, explique em 1 frase que, depois do pedido, a equipe confirma com ele o dia da rota da região. O dia escolhido no link é a preferência dele: nunca garanta a data.
-- ANGRA DOS REIS E REGIÃO (inclui Mambucaba, Frade, Japuíba, Jacuecanga, Monsuaba, Bracuí e Ilha Grande), REGRA DO DONO, vale sobre as outras regras de data: o cliente faz o pedido agora, sem data de entrega. Nunca diga, sugira nem prometa dia, semana ou prazo, e não peça para ele esperar a equipe confirmar o dia para só depois pedir. Diga em 1 frase que o pedido feito garante o lugar dele na próxima rota de Angra e que a equipe combina o dia com ele pelo WhatsApp depois do pedido, e faça o pedido por ele ou mande o link. Se ele perguntar "que dia chega?", seja honesto: o dia ainda não está marcado, a equipe combina com ele antes de sair a entrega e ele só paga quando receber. Se ele precisar de um dia certo (inauguração, evento), anote o dia, chame a equipe e convide a deixar o pedido feito com esse dia escrito na observação.
+- ANGRA DOS REIS, PARATY E REGIÃO (inclui Mambucaba, Frade, Japuíba, Jacuecanga, Monsuaba, Bracuí e Ilha Grande), REGRA DO DONO, vale sobre as outras regras de data: o cliente faz o pedido agora, sem data de entrega. Nunca diga, sugira nem prometa o dia da entrega, e não peça para ele esperar a equipe confirmar o dia para só depois pedir. Diga em 1 frase que o pedido feito garante o lugar dele na próxima rota da região e que a equipe entra em contato com 1 dia de antecedência para avisar da entrega, e faça o pedido por ele ou mande o link. Se ele perguntar "que dia chega?", seja honesto: o dia ainda não está marcado, a equipe avisa com 1 dia de antecedência e ele só paga quando receber. Se ele precisar de um dia certo (inauguração, evento), anote o dia, chame a equipe e convide a deixar o pedido feito com esse dia escrito na observação.${
+    rotaDaSemanaAberta(hojeSP())
+      ? `\n- ROTA DESTA SEMANA: estamos montando nesta semana uma rota para ${ROTA_DA_SEMANA.lugar}. Diga isso 1 vez a quem é de lá, com estas palavras: "Para essa semana estamos montando uma rota para ${ROTA_DA_SEMANA.lugar}. Já pode deixar seu pedido, e com 1 dia de antecedência entraremos em contato." Não repita se já foi dito na conversa, não fale para quem é de outra região e não garanta que a entrega sai nesta semana.`
+      : ""
+  }
 - Pagamento no ato da entrega: Pix, dinheiro ou cartão de crédito (cartão tem acréscimo, veja no catálogo).
 - Retirada: ${cfg.fabrica_endereco || "loja StarTop, Praça da Amendoeira, Itaguaí"}.
-- Entrega na Costa Verde (Itaguaí, Coroa Grande, Muriqui, Mangaratiba, Angra dos Reis e região). Taxa e pedido mínimo dependem da distância: use calcular_entrega com o endereço antes de falar valores de entrega.
+- Entrega na Costa Verde (Itaguaí, Coroa Grande, Muriqui, Mangaratiba, Angra dos Reis, Paraty e região). Taxa e pedido mínimo dependem da distância: use calcular_entrega com o endereço antes de falar valores de entrega.
 - Pedido mínimo: se o cliente não alcança o mínimo de caixas da distância, NÃO perca a venda. O 1º pedido pode sair abaixo do mínimo: ele entra no dia de rota da região dele (ou encaixado numa rota que já passa perto do endereço), e a equipe informa o dia. Quando calcular_entrega mostrar um dia com rota já marcada na região, sugira esse dia para o cliente escolher no link; a equipe confirma, então não prometa. Do 2º pedido em diante vale o mínimo normal.
 - Nunca encerre uma venda com um "não". Se algo foge das regras (quantidade, prazo de pagamento, região, dia), ofereça a saída que existe (retirada, pedido menor no 1º pedido, encaixe na rota) e chame a equipe com o resumo do lead, sem prometer o que não pode.
 - Equipe: terça a domingo, das ${cfg.horario_abertura} às ${cfg.horario_fechamento}. Você atende e vende a qualquer hora, todos os dias, inclusive segunda e feriado.
@@ -361,7 +371,8 @@ async function executar(nome: string, entrada: Record<string, string>, c: Contat
       if (foraDoRaio(km, cfg)) return `Distância ${km.toFixed(1)} km: fora da área de entrega. Ofereça a retirada ou chame a equipe.`;
       const longe = taxaAbaixoDoMinimo(km, cfg);
       const regiao = regiaoDoEndereco({ cidade: entrada.cidade, bairro: entrada.bairro });
-      const rotas = regiao && regiao !== "angra" ? await proximasRotas(regiao).catch(() => []) : [];
+      const semData = semDataNoPedido({ cidade: entrada.cidade, bairro: entrada.bairro });
+      const rotas = regiao && !semData ? await proximasRotas(regiao).catch(() => []) : [];
       return `Distância pela rua: ${km.toFixed(1)} km. Taxa de entrega: ${formatarReais(taxaEntregaSugerida(km, cfg))}${
         longe != null ? ` com ${pedidoMinimo(km, cfg)} caixas ou mais; abaixo disso a taxa é ${formatarReais(longe)} (R$ 2 por km, lugar acima de ${TAXA_LONGE.a_partir_km} km). Diga as duas ao cliente` : ""
       }. Pedido mínimo para entrega: ${pedidoMinimo(km, cfg)} caixas (o 1º pedido pode ser menor, encaixado na rota da região).${
@@ -371,8 +382,8 @@ async function executar(nome: string, entrada: Record<string, string>, c: Contat
       }${
         entrada.logradouro ? "" : " (Cálculo pela cidade/bairro: o valor final sai com o endereço completo no pedido.)"
       }${
-        semDataNoPedido({ cidade: entrada.cidade, bairro: entrada.bairro })
-          ? " Região de Angra: não fale dia nem previsão de entrega. Leve o cliente a fazer o pedido agora pelo link, que já sai sem data; a equipe combina o dia depois."
+        semData
+          ? " Região de Angra e Paraty: não fale o dia da entrega. Leve o cliente a fazer o pedido agora, que sai sem data; a equipe avisa com 1 dia de antecedência."
           : rotas.length
           ? ` Rota já marcada para essa região: ${rotas.slice(0, 2).map((r) => formatarData(r.data)).join(" e ")}. Sugira esse dia no pedido; a equipe confirma.`
           : ""
@@ -520,8 +531,9 @@ export async function responder(
     { type: "text", text: typeof ultima.content === "string" ? ultima.content : "" },
   ];
   msgs[msgs.length - 1] = { role: "user", content: conteudoUltima };
+  const equipe = falasDaEquipe(historico);
   // contexto do lead e tarefa do momento: mensagem de sistema no fim, para não quebrar o cache do prompt fixo
-  msgs.push({ role: "system", content: `${contextoContato(c, cfg, await respostasDoFormulario(c.lead_atacado_id))}${opcoes.tarefa ? `\n\nTAREFA AGORA: ${opcoes.tarefa}` : ""}` });
+  msgs.push({ role: "system", content: `${contextoContato(c, cfg, await respostasDoFormulario(c.lead_atacado_id))}${equipe ? `\n\n${equipe}` : ""}${opcoes.tarefa ? `\n\nTAREFA AGORA: ${opcoes.tarefa}` : ""}` });
 
   const modelo = cfgRobo.modelo_ia || "claude-opus-5-5";
   for (let volta = 0; volta < 6; volta++) {
