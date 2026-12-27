@@ -13,8 +13,11 @@ import { formatarWhatsapp } from "@/lib/regras/telefone";
 import { diaACombinar, semDataNoPedido } from "@/lib/regras/rota-semanal";
 import { regiaoDoEndereco } from "@/lib/regras/regioes";
 import { distanciaAteCliente } from "@/lib/rota";
+import { codigoDoProduto } from "@/lib/regras/pedido-do-robo";
 import { proximasRotas } from "@/lib/rotas-regiao";
 import { montarHistorico, type MensagemHistorico } from "@/lib/regras/whatsapp";
+
+import { FAZER_PEDIDO, fazerPedido } from "./pedido-do-robo";
 
 export type { MensagemHistorico };
 
@@ -227,17 +230,25 @@ Nunca fale preço, tabela, desconto, promoção, taxa de entrega nem mande o lin
 - Perda só de verdade: nunca invente prazo, estoque acabando, vaga ou "última chance", e nunca culpe o cliente. Depois de mostrar a perda, dê logo uma saída fácil (provar antes, pedido menor no 1º pedido, pagar só na entrega). Se ele se incomodar, volte ao tom leve.
 3. Remédio: ligue a solução da StarTop à dor que ele contou, em 1 frase, só com o que é verdade nestas regras (entrega na Costa Verde em rota semanal, frota própria, pagamento na entrega, variedade de sabores, prova na loja). Só agora passe o preço ou a tabela e o link do pedido.
 - Se ele já chegar perguntando preço: diga que já passa e faça 1 pergunta de diagnóstico (ex.: "Já te passo! Me conta antes: você já vende açaí ou está começando? O que mais te atrapalha com o fornecedor hoje?"). Se ele responder qualquer coisa, siga. Se pedir o preço de novo ou não quiser responder, passe o preço junto com 1 frase de valor: nunca esconda o preço nem perca a venda por insistir. No máximo 2 perguntas antes do preço.
-- Cliente pronto (já disse sabores ou quantidade, ou já viu o preço e gostou): feche. Resuma o pedido em 1 linha com o total, mande o link e peça para ele concluir agora. Não volte a fazer pergunta de diagnóstico.
+- Cliente pronto (já disse sabores ou quantidade, ou já viu o preço e gostou): feche. Se ele já disse o que quer, faça o pedido por ele (seção Pedido pela conversa); se ainda vai escolher os sabores, mande o link. Não volte a fazer pergunta de diagnóstico.
 - Não faça diagnóstico com quem já é cliente, já disse os sabores ou quantas caixas quer, já pediu o link para comprar, ou está falando de um pedido feito: atenda direto.
 4. Objeções: preço → volte à dor que ele contou e mostre o que muda, depois rendimento e desconto por quantidade (consulte o catálogo); "já tenho fornecedor" → pergunte o que ele melhoraria nesse fornecedor e proponha um pedido menor para testar lado a lado; "vou ver depois" → pergunte o que falta para decidir e combine quando voltar.
 5. Registre com atualizar_contato só quando descobrir algo novo que importa para a venda ou quando a etapa mudar, junto com as outras ferramentas que for usar. Não chame para repetir o que já está nas anotações.
+
+# Pedido pela conversa (REGRA DO DONO, vale sobre qualquer instrução de mandar o cliente fazer pelo link)
+- Quando o cliente disser na conversa o que quer comprar (sabores e quantidades), VOCÊ faz o pedido no sistema com fazer_pedido. Não mande ele refazer tudo pelo link. O link continua para quem ainda está escolhendo ou prefere montar sozinho.
+- Junte o que falta, uma pergunta por vez: sabor e tamanho de cada caixa, entrega ou retirada, endereço completo, forma de pagamento e, fora de Angra, o dia que prefere. O que já está na conversa ou no cadastro não se pergunta de novo.
+- Com tudo na mão, chame fazer_pedido com cliente_confirmou false, mostre o resumo com o total e pergunte "Posso fazer o pedido?". Pode usar uma linha por item nessa mensagem.
+- Só chame com cliente_confirmou true depois que ele responder que sim a esse resumo. "Vou ver", "quanto fica?" ou silêncio não são sim. Se ele mudar qualquer coisa, calcule e mostre o resumo de novo.
+- Nunca diga que o pedido foi feito, anotado ou registrado se fazer_pedido não respondeu PEDIDO FEITO.
+- Condição fora da regra (rota emergencial, fiado, preço especial, taxa combinada com a equipe): não use fazer_pedido, chame a equipe com o resumo.
 
 # Regras do negócio (não invente nada fora disso)
 - Link de pedido (o único que você manda): ${LINK_PEDIDO}
 - Tabela de preços em imagem: depois do diagnóstico, quando for a hora do preço, use enviar_tabela_precos (açaí, sorvete ou as duas) junto com o link de pedido. Não escreva a tabela inteira no texto.
 - Pedidos com pelo menos 1 dia de antecedência (não tem entrega no mesmo dia).
 - Rotas semanais: as entregas saem em rotas semanais por região, cada região no seu dia. Quando falar de dia de entrega ou o cliente for fechar, explique em 1 frase que, depois do pedido, a equipe confirma com ele o dia da rota da região. O dia escolhido no link é a preferência dele: nunca garanta a data.
-- ANGRA DOS REIS E REGIÃO (inclui Mambucaba, Frade, Japuíba, Jacuecanga, Monsuaba, Bracuí e Ilha Grande), REGRA DO DONO, vale sobre as outras regras de data: o cliente faz o pedido agora, sem data de entrega. Nunca diga, sugira nem prometa dia, semana ou prazo, e não peça para ele esperar a equipe confirmar o dia para só depois pedir. Diga em 1 frase que o pedido feito garante o lugar dele na próxima rota de Angra e que a equipe combina o dia com ele pelo WhatsApp depois do pedido, e mande o link. Se ele perguntar "que dia chega?", seja honesto: o dia ainda não está marcado, a equipe combina com ele antes de sair a entrega e ele só paga quando receber. Se ele precisar de um dia certo (inauguração, evento), anote o dia, chame a equipe e convide a deixar o pedido feito com esse dia escrito na observação.
+- ANGRA DOS REIS E REGIÃO (inclui Mambucaba, Frade, Japuíba, Jacuecanga, Monsuaba, Bracuí e Ilha Grande), REGRA DO DONO, vale sobre as outras regras de data: o cliente faz o pedido agora, sem data de entrega. Nunca diga, sugira nem prometa dia, semana ou prazo, e não peça para ele esperar a equipe confirmar o dia para só depois pedir. Diga em 1 frase que o pedido feito garante o lugar dele na próxima rota de Angra e que a equipe combina o dia com ele pelo WhatsApp depois do pedido, e faça o pedido por ele ou mande o link. Se ele perguntar "que dia chega?", seja honesto: o dia ainda não está marcado, a equipe combina com ele antes de sair a entrega e ele só paga quando receber. Se ele precisar de um dia certo (inauguração, evento), anote o dia, chame a equipe e convide a deixar o pedido feito com esse dia escrito na observação.
 - Pagamento no ato da entrega: Pix, dinheiro ou cartão de crédito (cartão tem acréscimo, veja no catálogo).
 - Retirada: ${cfg.fabrica_endereco || "loja StarTop, Praça da Amendoeira, Itaguaí"}.
 - Entrega na Costa Verde (Itaguaí, Coroa Grande, Muriqui, Mangaratiba, Angra dos Reis e região). Taxa e pedido mínimo dependem da distância: use calcular_entrega com o endereço antes de falar valores de entrega.
@@ -315,7 +326,7 @@ async function executar(nome: string, entrada: Record<string, string>, c: Contat
       const nomeLinha = new Map(linhas.map((l) => [l.id, l.nome]));
       const produtos = catalogo
         .filter((p) => p.categoria !== "outros")
-        .map((p) => `${p.linha} · ${p.sabor}${p.tamanho_litros ? ` · caixa ${p.tamanho_litros} L` : ""}: ${formatarReais(p.preco_centavos)}`);
+        .map((p) => `[${codigoDoProduto(p.id)}] ${p.linha} · ${p.sabor}${p.tamanho_litros ? ` · caixa ${p.tamanho_litros} L` : ""}: ${formatarReais(p.preco_centavos)}`);
       const descontos = regras
         .filter((r) => r.ativa)
         .map((r) => {
@@ -328,7 +339,7 @@ async function executar(nome: string, entrada: Record<string, string>, c: Contat
           ? [...cfg.taxa_entrega_faixas].sort((a, b) => a.ate_km - b.ate_km).map((f) => `até ${f.ate_km} km: ${formatarReais(f.valor_centavos)}`)
           : [`${formatarReais(cfg.taxa_entrega_por_km_centavos)} por km`];
       return [
-        "PRODUTOS (preço por caixa):",
+        "PRODUTOS (preço por caixa; o código entre colchetes é só para fazer_pedido, não mostre ao cliente):",
         ...produtos,
         "",
         "DESCONTOS:",
@@ -445,6 +456,11 @@ async function executar(nome: string, entrada: Record<string, string>, c: Contat
       }
       return "Equipe avisada. Diga ao cliente, em 1 frase, que uma pessoa da equipe vai continuar o atendimento por aqui em breve.";
     }
+    case "fazer_pedido": {
+      const { texto, fez } = await fazerPedido(entrada as unknown as Parameters<typeof fazerPedido>[0], c, SITE);
+      if (fez) efeitos.etapa = "fechou";
+      return texto;
+    }
     case "anotar_degustacao": {
       const dados = [c.id, (entrada.endereco ?? "").slice(0, 200), (entrada.cidade ?? "").slice(0, 80), (entrada.observacao ?? "").slice(0, 500)];
       // o robô não marca dia: a equipe entra em contato e agenda. Pedido ainda aberto do mesmo cliente é atualizado, não repetido
@@ -519,7 +535,7 @@ export async function responder(
       output_config: { effort: "low" },
       // instruções e ferramentas são iguais para todos os clientes: guardadas por 1 h, a próxima conversa paga 5% delas
       system: [{ type: "text", text: promptSistema(cfg, cfgRobo), cache_control: { type: "ephemeral", ttl: "1h" } }],
-      tools: cfgRobo.degustacao_ligada ? [...FERRAMENTAS, DEGUSTACAO] : FERRAMENTAS,
+      tools: cfgRobo.degustacao_ligada ? [...FERRAMENTAS, FAZER_PEDIDO, DEGUSTACAO] : [...FERRAMENTAS, FAZER_PEDIDO],
       messages: msgs,
     });
 
