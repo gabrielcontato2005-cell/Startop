@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { Abas, Aviso, Cartao, Etiqueta, Numero, Pagina, Vazio } from "@/components/ui";
 import { consultar, consultarUm } from "@/lib/db";
-import { formatarDataHora } from "@/lib/regras/horario";
+import { formatarDataHora, hojeSP } from "@/lib/regras/horario";
+import { rotaDaSemanaAberta } from "@/lib/regras/rota-semanal";
 import { formatarWhatsapp } from "@/lib/regras/telefone";
 import { exigirEquipe } from "@/lib/sessao";
 import { whatsappConfigurado } from "@/lib/whatsapp/api";
@@ -77,8 +78,8 @@ export default async function Whatsapp({ searchParams }: PageProps<"/whatsapp">)
     <Pagina
       titulo="WhatsApp"
       voltar="/mais"
-      acao={
-        <div className="flex gap-2">
+    >
+        <div className="mb-4 flex flex-wrap gap-2">
           <Link href="/whatsapp/degustacoes" className="whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium text-violet-200 ring-1 ring-violet-400/40">
             🍨 Degustação{degustacoes ? ` (${degustacoes})` : ""}
           </Link>
@@ -90,14 +91,17 @@ export default async function Whatsapp({ searchParams }: PageProps<"/whatsapp">)
               👋 1ª mensagem
             </Link>
           )}
+          {u.perfil === "dono" && rotaDaSemanaAberta(hojeSP()) && (
+            <Link href="/whatsapp/rota" className="whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium text-violet-200 ring-1 ring-violet-400/40">
+              🚚 Avisar da rota
+            </Link>
+          )}
           {u.perfil === "dono" && (
             <Link href="/whatsapp/config" className="whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium text-violet-200 ring-1 ring-violet-400/40">
               ⚙️ Robô
             </Link>
           )}
         </div>
-      }
-    >
       <AtualizarSozinho />
       <div className="mb-3">
         {!prontos ? (

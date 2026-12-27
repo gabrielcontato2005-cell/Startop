@@ -1,4 +1,4 @@
-import { regiaoDoEndereco } from "./regioes";
+import { regiaoDoEndereco, type RegiaoId } from "./regioes";
 
 /**
  * Regra do dono (25/12/2026): a entrega sai em rotas semanais por região e o dia da rota
@@ -14,9 +14,32 @@ export const ROTA_SEMANAL = {
   semDataDepois: "Seu pedido já está na fila da próxima rota da sua região. A equipe combina com você, pelo WhatsApp, o dia da entrega.",
 } as const;
 
-/** Regra do dono (27/12/2026): em Angra o cliente faz o pedido sem data de entrega; a equipe combina o dia depois. */
+/** Regra do dono (27/12/2026): em Angra e Paraty o cliente faz o pedido sem data de entrega; a equipe combina o dia depois. */
 export function semDataNoPedido(e: { cidade?: string | null; bairro?: string | null }): boolean {
-  return regiaoDoEndereco(e) === "angra";
+  const regiao = regiaoDoEndereco(e);
+  return regiao === "angra" || regiao === "paraty";
+}
+
+/**
+ * Rota que a equipe está montando nesta semana (pedido do dono, 27/12/2026). Passado o último dia, o robô e o botão de aviso
+ * param sozinhos. Para uma rota nova: trocar o prazo e o nome do modelo (o nome também marca quem já recebeu).
+ */
+export const ROTA_DA_SEMANA = {
+  regioes: ["angra", "paraty"] as RegiaoId[],
+  lugar: "Angra e Paraty",
+  ate: "2027-01-03",
+  modelo: "rota_angra_paraty_jan27",
+  corpo:
+    "Oi, {{1}}! Esta semana estamos montando uma rota para Angra e Paraty. Você já pode deixar seu pedido, e com 1 dia de antecedência entramos em contato para avisar da entrega. Quer que eu monte seu pedido?",
+} as const;
+
+export function rotaDaSemanaAberta(hoje: string): boolean {
+  return hoje <= ROTA_DA_SEMANA.ate;
+}
+
+export function naRotaDaSemana(e: { cidade?: string | null; bairro?: string | null }): boolean {
+  const regiao = regiaoDoEndereco(e);
+  return regiao != null && ROTA_DA_SEMANA.regioes.includes(regiao);
 }
 
 /**

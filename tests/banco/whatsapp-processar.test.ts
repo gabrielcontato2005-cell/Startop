@@ -69,6 +69,26 @@ describe.skipIf(!URL)("resposta do robô", () => {
   const pendentes = async () =>
     (await c.query(`select count(*)::int as n from whatsapp_mensagens where contato_id = $1 and direcao = 'entrada' and not respondida`, [contato])).rows[0].n;
 
+  it("se a equipe escreve enquanto o robô pensa, a resposta do robô não sai", async () => {
+    await chega("onde posso provar?");
+    falso.responder.mockImplementation(async () => {
+      await c.query(`insert into whatsapp_mensagens (contato_id, direcao, autor, texto, status) values ($1, 'saida', 'equipe', 'temos clientes aí perto', 'sent')`, [contato]);
+      await c.query(`update whatsapp_mensagens set respondida = true where contato_id = $1`, [contato]);
+      return { texto: "Quer uma degustação?", efeitos: semEfeito };
+    });
+    await processar(contato);
+    expect(falso.enviados).toEqual([]);
+
+    // na próxima pergunta o robô volta, já com o que a equipe disse no histórico
+    await chega("e o preço?");
+    falso.responder.mockImplementation(async (_c: unknown, h: MensagemHistorico[]) => {
+      expect(h.some((m) => m.autor === "equipe")).toBe(true);
+      return { texto: "Segue a tabela", efeitos: semEfeito };
+    });
+    await processar(contato);
+    expect(falso.enviados).toEqual(["Segue a tabela"]);
+  });
+
   it("mensagem que chega enquanto o robô escreve é respondida uma vez, como pergunta nova", async () => {
     await chega("quanto é a caixa?", 20);
     const vistos: MensagemHistorico[][] = [];

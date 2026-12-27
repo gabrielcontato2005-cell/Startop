@@ -41,7 +41,7 @@ export const FAZER_PEDIDO: Anthropic.Beta.BetaTool = {
       bairro: { type: "string" },
       cidade: { type: "string" },
       cep: { type: "string", description: "CEP, ou vazio" },
-      data: { type: "string", description: "Dia que o cliente prefere, no formato AAAA-MM-DD. Vazio na entrega em Angra dos Reis e região" },
+      data: { type: "string", description: "Dia que o cliente prefere, no formato AAAA-MM-DD. Vazio na entrega em Angra dos Reis, Paraty e região" },
       observacao: { type: "string", description: "Ponto de referência ou algo que a equipe precisa saber, ou vazio" },
       cliente_confirmou: { type: "boolean", description: "true só quando o cliente já viu o resumo com o total e respondeu que pode fazer o pedido" },
     },

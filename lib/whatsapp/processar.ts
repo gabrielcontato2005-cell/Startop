@@ -355,6 +355,13 @@ export async function processarContato(contatoId: string): Promise<boolean> {
             : undefined,
       });
       iaRespondeu = true;
+      // a equipe entrou na conversa enquanto a IA pensava: vale o que a pessoa escreveu, a resposta do robô é descartada
+      const daEquipe = await consultarUm(
+        `select 1 from whatsapp_mensagens where contato_id = $1 and direcao = 'saida' and autor = 'equipe'
+           and criado_em > now() - interval '10 minutes' and not (id = any($2::uuid[]))`,
+        [c.id, historico.map((m) => m.id)],
+      );
+      if (daEquipe) break;
       // marca antes de mandar: se a Meta falhar, o erro fica na mensagem e não repete a resposta em loop
       await consultar(`update whatsapp_mensagens set respondida = true where id = any($1::uuid[])`, [[...ids]]);
       if (!texto && !efeitos.imagens.length && !efeitos.chamouEquipe) {

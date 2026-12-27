@@ -54,6 +54,12 @@ describe.skipIf(!URL)("pedido do catálogo sem data em Angra", () => {
     expect(await ler(r.codigo)).toMatchObject({ data: depois, observacoes: expect.not.stringContaining(DIA_A_COMBINAR) });
   });
 
+  it("Paraty também pede sem data", async () => {
+    const r = await pedir("Paraty", "Centro");
+    if (!r.ok) throw new Error(r.erro);
+    expect((await ler(r.codigo)).observacoes).toContain(DIA_A_COMBINAR);
+  });
+
   it("outras regiões e retirada continuam com o dia escolhido", async () => {
     for (const r of [await pedir("Itaguaí", "Centro"), await pedir("Angra dos Reis", "Frade", "retirada")]) {
       if (!r.ok) throw new Error(r.erro);
