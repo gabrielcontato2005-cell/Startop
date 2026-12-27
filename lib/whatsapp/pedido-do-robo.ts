@@ -168,7 +168,7 @@ export async function fazerPedido(entrada: Entrada, c: Quem, site: string): Prom
   const nome = new Map(catalogo.map((p) => [p.id, `${p.linha} ${p.sabor}${p.tamanho_litros ? ` ${p.tamanho_litros} L` : ""}`]));
   return nao(
     [
-      "RESUMO (ainda NÃO gravado). Mostre ao cliente em 1 mensagem curta, com o total exatamente assim, e pergunte se pode fazer o pedido:",
+      "RESUMO (ainda NÃO gravado). Mostre ao cliente em 1 mensagem curta, com o total exatamente assim, e termine com "Posso lançar seu pedido em nosso sistema?":",
       ...[...caixas].map(([id, n]) => `- ${n}x ${nome.get(id)}`),
       r.desconto_centavos > 0 ? `Desconto: ${formatarReais(r.desconto_centavos)}` : "",
       dados.tipo === "entrega"
