@@ -1,4 +1,5 @@
 import "server-only";
+import { REGIOES } from "@/lib/regras/regioes";
 import { kmReta } from "@/lib/regras/rota-dia";
 
 // Distância de carro da loja até o cliente, para a taxa e o pedido mínimo da entrega.
@@ -7,6 +8,8 @@ import { kmReta } from "@/lib/regras/rota-dia";
 
 export type Endereco = { logradouro?: string; numero?: string; bairro?: string; cidade?: string; uf?: string; cep?: string };
 type Ponto = { lat: number; lng: number };
+
+const semAcento = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 
 const AGENTE = "StarTopPedidos/1.0 (catalogo de pedidos)";
 const cacheKm = new Map<string, number | null>();
@@ -42,7 +45,7 @@ async function buscarPontos(params: Record<string, string>, limite = 1): Promise
 const buscarPonto = async (params: Record<string, string>): Promise<Ponto | null> => (await buscarPontos(params))[0] ?? null;
 
 /** Rua mais longe que isso do bairro (linha reta) é outra rua com o mesmo nome. */
-const KM_RUA_DO_BAIRRO = 8;
+const KM_RUA_DO_BAIRRO = 4;
 
 /**
  * Acha o ponto no mapa gratuito: rua com número; senão só a rua; senão o bairro; senão a cidade.
@@ -56,11 +59,12 @@ async function pontoGratis(endereco: Endereco | string): Promise<Ponto | null> {
   else {
     const local = { city: endereco.cidade ?? "", state: endereco.uf ?? "" };
     const daCidade = { q: [endereco.cidade, endereco.uf].filter(Boolean).join(", ") };
-    // "Centro" o mapa confunde com outros lugares: o centro é o próprio ponto da cidade
+    // "Centro" o mapa confunde com outros lugares, e o ponto da cidade pode cair no meio do município (Angra):
+    // nas nossas regiões vale o centro que já usamos nas rotas
     const ehCentro = /^\s*centro\s*$/i.test(endereco.bairro ?? "");
     const bairro =
       ehCentro && local.city
-        ? await buscarPonto(daCidade)
+        ? (REGIOES.find((r) => semAcento(r.nome) === semAcento(local.city))?.centro ?? (await buscarPonto(daCidade)))
         : endereco.bairro
           ? await buscarPonto({ q: [endereco.bairro, endereco.cidade, endereco.uf].filter(Boolean).join(", ") })
           : null;

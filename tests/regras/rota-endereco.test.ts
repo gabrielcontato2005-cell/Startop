@@ -6,7 +6,9 @@ vi.mock("server-only", () => ({}));
 // mapa de mentira: a mesma rua existe em Jacuecanga e no Frade, como acontece em Angra
 const JACUECANGA = { lat: "-22.9974", lon: "-44.2390" };
 const FRADE = { lat: "-22.9700", lon: "-44.4400" };
-const CIDADE = { lat: "-23.0067", lon: "-44.3181" };
+const CENTRO = { lat: "-23.0067", lon: "-44.3181" };
+const JAPUIBA = { lat: "-22.9750", lon: "-44.3000" };
+const CIDADE = { lat: "-22.9000", lon: "-44.2500" };
 const ERRADO = { lat: "-22.9500", lon: "-44.0000" };
 
 function mapa(ruas: { lat: string; lon: string }[]) {
@@ -37,14 +39,14 @@ describe("ponto do endereço no mapa gratuito", () => {
   });
 
   it("rua só em outro bairro: fica com o ponto do bairro", async () => {
-    const d = mapa([FRADE]);
+    const d = mapa([FRADE, JAPUIBA]);
     await ir("Rua B", "Jacuecanga");
     expect(d).toEqual([`${Number(JACUECANGA.lon)},${Number(JACUECANGA.lat)}`]);
   });
 
-  it("bairro Centro é o ponto da cidade", async () => {
+  it("bairro Centro é o centro da cidade, não o meio do município", async () => {
     const d = mapa([]);
     await ir("Rua C", "Centro");
-    expect(d).toEqual([`${Number(CIDADE.lon)},${Number(CIDADE.lat)}`]);
+    expect(d).toEqual([`${Number(CENTRO.lon)},${Number(CENTRO.lat)}`]);
   });
 });
