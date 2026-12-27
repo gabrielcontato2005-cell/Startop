@@ -12,6 +12,7 @@ import { formatarReais } from "@/lib/regras/dinheiro";
 import { motivoSemEntrega, proximoDiaComEntrega } from "@/lib/regras/funcionamento";
 import { formatarData, hojeSP, somarDias } from "@/lib/regras/horario";
 import { avisarEquipe } from "@/lib/push";
+import { NOTA_DIA_A_COMBINAR, semDataNoPedido } from "@/lib/regras/rota-semanal";
 import { rotaDoPedido } from "@/lib/rotas-regiao";
 import { distanciaAteCliente } from "@/lib/rota";
 import { foraDoRaio, pedidoMinimo, taxaAbaixoDoMinimo, taxaEntregaSugerida } from "@/lib/regras/entrega";
@@ -56,6 +57,9 @@ export async function enviarPedidoCatalogo(entrada: EntradaPedidoCatalogo): Prom
   const whatsapp = normalizarWhatsapp(d.whatsapp);
   if (!whatsapp) return { ok: false, erro: "WhatsApp inválido. Use DDD + número, ex.: (21) 99999-8888." };
   const hoje = hojeSP();
+  // região sem data no pedido: guarda um dia provisório e a equipe combina o dia da rota
+  const semData = d.tipo === "entrega" && semDataNoPedido(d);
+  if (semData) d.data = proximoDiaComEntrega(somarDias(hoje, 1));
   // alta demanda: pedido com pelo menos 1 dia de antecedência
   if (d.data <= hoje || d.data > somarDias(hoje, 30)) return { ok: false, erro: "Os pedidos são com 1 dia de antecedência: escolha de amanhã em diante." };
   if (motivoSemEntrega(d.data)) return { ok: false, erro: semEntrega(d.data) };
@@ -142,6 +146,7 @@ export async function enviarPedidoCatalogo(entrada: EntradaPedidoCatalogo): Prom
 
       // o que o cliente escreveu e não bate com o cadastro vai na observação, para a equipe conferir
       const notas = [
+        semData ? NOTA_DIA_A_COMBINAR : "",
         d.observacoes,
         cliente.nome_loja.toLowerCase() !== d.loja.toLowerCase() ? `Nome informado no catálogo: ${d.loja}` : "",
         d.tipo === "entrega" && cliente.ja_comprava ? `Endereço informado: ${[d.logradouro, d.numero, d.bairro, d.cidade].filter(Boolean).join(", ")}` : "",
@@ -201,7 +206,7 @@ export async function enviarPedidoCatalogo(entrada: EntradaPedidoCatalogo): Prom
       loja: d.loja,
       itens: r.calc.itens.map((i) => ({ nome: produtos.get(i.produto_id)!.nome, quantidade: i.quantidade })),
       tipo: d.tipo,
-      data: d.data,
+      data: semData ? null : d.data,
       pagamento: d.forma_pagamento,
       total_centavos: r.calc.total_centavos,
       link: `${base}/pedir/p/${codigo}`,
@@ -210,7 +215,7 @@ export async function enviarPedidoCatalogo(entrada: EntradaPedidoCatalogo): Prom
     revalidatePath("/");
     const caixas = r.calc.total_caixas;
     after(async () => {
-      const rota = await rotaDoPedido(r.id).catch(() => "");
+      const rota = semData ? "Dia a combinar com o cliente" : await rotaDoPedido(r.id).catch(() => "");
       await avisarEquipe(
         `🛎️ Pedido novo nº ${r.numero}`,
         `${d.loja} · ${caixas > 0 ? `${caixas} caixa${caixas === 1 ? "" : "s"} · ` : ""}${formatarReais(r.calc.total_centavos)}${rota ? `\n🚚 ${rota}` : ""}`,
@@ -245,7 +250,7 @@ function dataExiste(s: string) {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
 }
 
-const NOTA_REFEITA = /^(Abaixo do mínimo|1º pedido abaixo do mínimo|Taxa de entrega a definir|✏️ Alterado pelo cliente|Obs\. na alteração|🎁 Desconto de 1º pedido|Sem desconto de 1º pedido)/;
+const NOTA_REFEITA = /^(📅 Dia a combinar|Abaixo do mínimo|1º pedido abaixo do mínimo|Taxa de entrega a definir|✏️ Alterado pelo cliente|Obs\. na alteração|🎁 Desconto de 1º pedido|Sem desconto de 1º pedido)/;
 
 /**
  * O cliente corrige o próprio pedido pelo link de acompanhamento. Só vale enquanto o pedido está "novo"
@@ -257,8 +262,6 @@ export async function alterarPedidoCatalogo(entrada: EntradaAlteracao): Promise<
   const d = v.data;
   if (!ehCodigo(d.codigo)) return { ok: false, erro: "Pedido não encontrado." };
   const hoje = hojeSP();
-  if (d.data < hoje || d.data > somarDias(hoje, 30)) return { ok: false, erro: "Escolha um dia nos próximos 30 dias." };
-  if (motivoSemEntrega(d.data)) return { ok: false, erro: semEntrega(d.data) };
 
   const [catalogo, regras, cfg] = await Promise.all([lerCatalogo(true), lerRegras(), lerConfig()]);
   const produtos = new Map(catalogo.map((p) => [p.id, p]));
@@ -270,10 +273,10 @@ export async function alterarPedidoCatalogo(entrada: EntradaAlteracao): Promise<
     const r = await emTransacao(async (q) => {
       const [p] = await q<{
         id: string; numero: number; status: string; observacoes: string | null; data: string; cliente_id: string;
-        distancia_km: number | null; pedido_minimo_manual: number | null; nome_loja: string;
+        distancia_km: number | null; pedido_minimo_manual: number | null; nome_loja: string; bairro: string | null; cidade: string | null;
         whatsapp: string | null; cep: string | null; logradouro: string | null; numero_end: string | null; novo_na_promo: boolean;
       }>(
-        `select p.id, p.numero, p.status, p.observacoes, p.data_agendada::text as data, p.cliente_id, c.distancia_km, c.pedido_minimo_manual, c.nome_loja,
+        `select p.id, p.numero, p.status, p.observacoes, p.data_agendada::text as data, p.cliente_id, c.distancia_km, c.pedido_minimo_manual, c.nome_loja, c.bairro, c.cidade,
                 c.whatsapp, c.cep, c.logradouro, c.numero as numero_end, p.criado_em >= $2::timestamptz as novo_na_promo
            from pedidos p join clientes c on c.id = p.cliente_id
           where p.codigo_acompanhamento = $1 and p.canal = 'catalogo' for update of p`,
@@ -281,6 +284,10 @@ export async function alterarPedidoCatalogo(entrada: EntradaAlteracao): Promise<
       );
       if (!p) throw new ErroDoCliente("Pedido não encontrado.");
       if (p.status !== "novo") throw new ErroDoCliente("Este pedido já foi confirmado. Para mudar, fale com a gente no WhatsApp.");
+      const semData = d.tipo === "entrega" && semDataNoPedido(p);
+      if (semData) d.data = p.data > hoje && !motivoSemEntrega(p.data) ? p.data : proximoDiaComEntrega(somarDias(hoje, 1));
+      if (d.data < hoje || d.data > somarDias(hoje, 30)) throw new ErroDoCliente("Escolha um dia nos próximos 30 dias.");
+      if (motivoSemEntrega(d.data)) throw new ErroDoCliente(semEntrega(d.data));
       // trocar de dia só para amanhã em diante (manter o dia que já estava pode)
       if (d.data !== p.data && d.data <= hoje) throw new ErroDoCliente("Os pedidos são com 1 dia de antecedência: escolha de amanhã em diante.");
 
@@ -316,6 +323,7 @@ export async function alterarPedidoCatalogo(entrada: EntradaAlteracao): Promise<
       // 1º pedido aceito abaixo do mínimo continua com a nota de 1º pedido (não vira "abaixo do mínimo" comum)
       const era1Abaixo = (p.observacoes ?? "").split("\n").some((l) => l.startsWith("1º pedido abaixo do mínimo"));
       const notas = [
+        semData ? NOTA_DIA_A_COMBINAR : "",
         ...(p.observacoes ?? "").split("\n").filter((l) => l && !NOTA_REFEITA.test(l)),
         d.observacoes ? `Obs. na alteração: ${d.observacoes}` : "",
         calc.abaixo_do_minimo
@@ -348,7 +356,7 @@ export async function alterarPedidoCatalogo(entrada: EntradaAlteracao): Promise<
       };
       await q(`select salvar_pedido($1, $2, $3, false, false, null)`, [p.id, JSON.stringify(pedido), JSON.stringify(calc.itens)]);
       await q(`update pedidos set alterado_pelo_cliente_em = now() where id = $1`, [p.id]);
-      return { id: p.id, numero: Number(p.numero), loja: p.nome_loja, calc };
+      return { id: p.id, numero: Number(p.numero), loja: p.nome_loja, calc, semData };
     });
 
     const h = await headers();
@@ -358,7 +366,7 @@ export async function alterarPedidoCatalogo(entrada: EntradaAlteracao): Promise<
       loja: r.loja,
       itens: r.calc.itens.map((i) => ({ nome: produtos.get(i.produto_id)!.nome, quantidade: i.quantidade })),
       tipo: d.tipo,
-      data: d.data,
+      data: r.semData ? null : d.data,
       pagamento: d.forma_pagamento,
       total_centavos: r.calc.total_centavos,
       link: `${base}/pedir/p/${d.codigo}`,
@@ -366,7 +374,7 @@ export async function alterarPedidoCatalogo(entrada: EntradaAlteracao): Promise<
     revalidatePath("/pedidos");
     revalidatePath("/");
     after(async () => {
-      const rota = await rotaDoPedido(r.id).catch(() => "");
+      const rota = r.semData ? "Dia a combinar com o cliente" : await rotaDoPedido(r.id).catch(() => "");
       await avisarEquipe(`✏️ Cliente alterou o pedido nº ${r.numero}`, `${r.loja} · confira antes de confirmar${rota ? `\n🚚 ${rota}` : ""}`, `/pedidos/${r.id}`);
     });
     return { ok: true, codigo: d.codigo, numero: r.numero, mensagem };

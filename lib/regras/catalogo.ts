@@ -62,7 +62,8 @@ export function mensagemPedidoCatalogo(d: {
   loja: string;
   itens: ItemMensagem[];
   tipo: string;
-  data: string;
+  /** null = o cliente pediu sem data (a equipe combina) */
+  data: string | null;
   pagamento: string;
   total_centavos: number;
   link: string;
@@ -74,7 +75,7 @@ export function mensagemPedidoCatalogo(d: {
     "",
     ...d.itens.map((i) => `• ${i.quantidade}x ${i.nome}`),
     "",
-    `${d.tipo === "retirada" ? "Retirada" : "Entrega"} em ${formatarData(d.data)} · ${pagamento}`,
+    `${d.tipo === "retirada" ? "Retirada" : "Entrega"} ${d.data ? `em ${formatarData(d.data)}` : "com dia a combinar"} · ${pagamento}`,
     `Total estimado: ${formatarReais(d.total_centavos)}`,
     `Acompanhar: ${d.link}`,
   ].join("\n");

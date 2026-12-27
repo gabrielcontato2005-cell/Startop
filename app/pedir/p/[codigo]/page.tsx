@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { lerConfig } from "@/lib/dados";
 import { consultar, consultarUm } from "@/lib/db";
 import { CHEFE_DE_ROTAS, HORARIO_EQUIPE } from "@/lib/contatos-equipe";
-import { ROTA_SEMANAL } from "@/lib/regras/rota-semanal";
+import { diaACombinar, ROTA_SEMANAL } from "@/lib/regras/rota-semanal";
 import { configAtacado } from "@/lib/leads-config";
 import { NOME_ETAPA, ehCodigo, linhaDoTempo } from "@/lib/regras/catalogo";
 import { formatarReais } from "@/lib/regras/dinheiro";
@@ -24,11 +24,11 @@ export default async function Acompanhar({ params }: PageProps<"/pedir/p/[codigo
   const p = await consultarUm<{
     id: string; numero: number; status: string; tipo: string; data_agendada: string; forma_pagamento: string; status_pagamento: string;
     subtotal_centavos: number; desconto_centavos: number; taxa_entrega_centavos: number; acrescimo_cartao_centavos: number; total_centavos: number;
-    criado_em: string; confirmado_em: string | null; concluido_em: string | null; motivo_cancelamento: string | null; loja: string;
+    criado_em: string; confirmado_em: string | null; concluido_em: string | null; motivo_cancelamento: string | null; observacoes: string | null; loja: string;
   }>(
     `select p.id, p.numero, p.status, p.tipo, p.data_agendada, p.forma_pagamento, p.status_pagamento, p.subtotal_centavos, p.desconto_centavos,
             p.taxa_entrega_centavos, p.acrescimo_cartao_centavos, p.total_centavos, p.criado_em, p.confirmado_em, p.concluido_em,
-            p.motivo_cancelamento, c.nome_loja as loja
+            p.motivo_cancelamento, p.observacoes, c.nome_loja as loja
        from pedidos p join clientes c on c.id = p.cliente_id
       where p.codigo_acompanhamento = $1`,
     [codigo],
@@ -46,6 +46,7 @@ export default async function Acompanhar({ params }: PageProps<"/pedir/p/[codigo
   const { etapas, atual } = linhaDoTempo(p.status, p.tipo);
   const cancelado = atual < 0;
   const horaDa: Record<string, string | null> = { novo: p.criado_em, confirmado: p.confirmado_em, entregue: p.concluido_em };
+  const semData = diaACombinar(p);
   const confirmado = !["novo", "cancelado"].includes(p.status);
 
   return (
@@ -95,11 +96,11 @@ export default async function Acompanhar({ params }: PageProps<"/pedir/p/[codigo
 
       <section className="mb-5 rounded-2xl bg-white/[0.04] p-5 text-sm ring-1 ring-white/10">
         <div className="mb-3 text-white/60">
-          {p.tipo === "retirada" ? "Retirada em" : p.status === "novo" ? "Entrega pedida para" : "Entrega em"} <b className="text-white">{formatarData(p.data_agendada)}</b> · {PAGAMENTO[p.forma_pagamento]}
+          {p.tipo === "retirada" ? "Retirada em" : semData ? "Entrega com" : p.status === "novo" ? "Entrega pedida para" : "Entrega em"} <b className="text-white">{semData ? "dia a combinar" : formatarData(p.data_agendada)}</b> · {PAGAMENTO[p.forma_pagamento]}
           {p.status_pagamento !== "pago" && <span> no ato da {p.tipo === "entrega" ? "entrega" : "retirada"}</span>}
         </div>
         {p.tipo === "entrega" && p.status === "novo" && (
-          <p className="mb-3 rounded-xl bg-amarelo/10 p-3 text-amber-100 ring-1 ring-amarelo/30">🚚 {ROTA_SEMANAL.depois}</p>
+          <p className="mb-3 rounded-xl bg-amarelo/10 p-3 text-amber-100 ring-1 ring-amarelo/30">🚚 {semData ? ROTA_SEMANAL.semDataDepois : ROTA_SEMANAL.depois}</p>
         )}
         <div className="space-y-1.5">
           {itens.map((i) => (

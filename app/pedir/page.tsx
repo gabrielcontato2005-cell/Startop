@@ -5,6 +5,7 @@ import { configAtacado } from "@/lib/leads-config";
 import { ehCodigo, fotoDaCaixa } from "@/lib/regras/catalogo";
 import { pedidoMinimo, taxaAbaixoDoMinimo, taxaEntregaSugerida } from "@/lib/regras/entrega";
 import { hojeSP } from "@/lib/regras/horario";
+import { semDataNoPedido } from "@/lib/regras/rota-semanal";
 import Catalogo, { type Edicao, type ItemCatalogo } from "./catalogo";
 
 // Catálogo público: o cliente escolhe os sabores e faz o pedido, que entra no sistema como "novo".
@@ -14,8 +15,8 @@ export const dynamic = "force-dynamic";
 /** /pedir?editar=<código>: o cliente corrige o pedido enquanto a equipe ainda não confirmou. */
 async function lerEdicao(codigo: string | undefined): Promise<Edicao | null> {
   if (!codigo || !ehCodigo(codigo)) return null;
-  const p = await consultarUm<{ id: string; numero: number; status: string; loja: string; tipo: Edicao["tipo"]; pagamento: Edicao["pagamento"]; data: string; distancia_km: number | null }>(
-    `select p.id, p.numero, p.status, c.nome_loja as loja, p.tipo, p.forma_pagamento as pagamento, p.data_agendada::text as data, c.distancia_km::float8 as distancia_km
+  const p = await consultarUm<{ id: string; numero: number; status: string; loja: string; tipo: Edicao["tipo"]; pagamento: Edicao["pagamento"]; data: string; distancia_km: number | null; bairro: string | null; cidade: string | null }>(
+    `select p.id, p.numero, p.status, c.nome_loja as loja, p.tipo, p.forma_pagamento as pagamento, p.data_agendada::text as data, c.distancia_km::float8 as distancia_km, c.bairro, c.cidade
        from pedidos p join clientes c on c.id = p.cliente_id where p.codigo_acompanhamento = $1 and p.canal = 'catalogo'`,
     [codigo],
   );
@@ -29,6 +30,7 @@ async function lerEdicao(codigo: string | undefined): Promise<Edicao | null> {
     tipo: p.tipo,
     pagamento: p.pagamento,
     data: p.data,
+    sem_data: semDataNoPedido(p),
     distancia_km: p.distancia_km == null ? null : Number(p.distancia_km),
     itens: Object.fromEntries(itens.map((i) => [i.produto_id, Number(i.quantidade)])),
   };
