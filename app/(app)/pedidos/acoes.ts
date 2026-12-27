@@ -6,6 +6,7 @@ import { consultar, consultarUm, ehEstoqueInsuficiente, emTransacao, mensagemDoB
 import { ehUuid, lerCatalogo, lerConfig, lerRegras } from "@/lib/dados";
 import { lerReais, percentualDe } from "@/lib/regras/dinheiro";
 import { ORIGENS_VENDA, calcularPedido, precoConsumidor, precoDeCusto, type FormaPagamento, type OrigemVenda, type RegraDesconto, type TipoPedido } from "@/lib/regras/pedido";
+import { PRECO_ANGRA_PARATY, pagaPrecoDaRegiao, precoAngraParaty } from "@/lib/regras/preco-regiao";
 import { dataValida } from "@/lib/regras/horario";
 import { descontoPedidoNaEdicao } from "@/lib/regras/primeiro-pedido";
 import { normalizarWhatsapp } from "@/lib/regras/telefone";
@@ -61,8 +62,8 @@ export async function salvarPedido(envio: EnvioPedido): Promise<RespostaPedido> 
   }
 
   const [cliente, catalogo, regras, cfg] = await Promise.all([
-    consultarUm<{ distancia_km: number | null; pedido_minimo_manual: number | null; ativo: boolean; loja_propria: boolean; consumidor_final: boolean }>(
-      `select distancia_km, pedido_minimo_manual, ativo, loja_propria, consumidor_final from clientes where id = $1`,
+    consultarUm<{ distancia_km: number | null; pedido_minimo_manual: number | null; ativo: boolean; loja_propria: boolean; consumidor_final: boolean; cidade: string | null; bairro: string | null }>(
+      `select distancia_km, pedido_minimo_manual, ativo, loja_propria, consumidor_final, cidade, bairro from clientes where id = $1`,
       [envio.cliente_id],
     ),
     lerCatalogo(false),
@@ -72,10 +73,10 @@ export async function salvarPedido(envio: EnvioPedido): Promise<RespostaPedido> 
   if (!cliente) return { ok: false, erro: "Cliente não encontrado." };
   // desconto_pedido = o que foi abatido no total (1º pedido), fora o desconto por caixa dos itens
   const antes = envio.id
-    ? await consultarUm<{ fiado: boolean; desconto_pedido: number }>(
-        `select fiado, desconto_centavos - coalesce((select sum(i.desconto_centavos) from itens_pedido i where i.pedido_id = p.id), 0) as desconto_pedido
+    ? await consultarUm<{ fiado: boolean; desconto_pedido: number; antes_da_regra: boolean }>(
+        `select fiado, criado_em < $2::timestamptz as antes_da_regra, desconto_centavos - coalesce((select sum(i.desconto_centavos) from itens_pedido i where i.pedido_id = p.id), 0) as desconto_pedido
            from pedidos p where id = $1`,
-        [envio.id],
+        [envio.id, PRECO_ANGRA_PARATY.desde],
       )
     : null;
   // fiado só vale para loja cliente: loja própria e venda avulsa têm preço próprio
@@ -107,6 +108,10 @@ export async function salvarPedido(envio: EnvioPedido): Promise<RespostaPedido> 
     produtos = consumidor.produtos;
     regrasUsadas = consumidor.regras;
     minimoManual = consumidor.pedido_minimo_manual;
+  } else if (envio.tipo === "entrega" && !antes?.antes_da_regra && pagaPrecoDaRegiao(cliente, cliente.distancia_km)) {
+    const regiao = precoAngraParaty(catalogo);
+    produtos = new Map(regiao.produtos.map((p) => [p.id, p]));
+    regrasUsadas = regiao.regras;
   }
   // fiado não leva desconto de volume
   if (fiado) regrasUsadas = [];

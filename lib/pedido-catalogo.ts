@@ -9,6 +9,7 @@ import { motivoSemEntrega, proximoDiaComEntrega } from "@/lib/regras/funcionamen
 import { formatarData, hojeSP, somarDias } from "@/lib/regras/horario";
 import type { Origem } from "@/lib/regras/lead";
 import { calcularPedido } from "@/lib/regras/pedido";
+import { ehAngraOuParaty, entregaPagaPrecoDaRegiao, NOTA_CONFERIR_DISTANCIA, NOTA_PRECO_REGIAO, precoAngraParaty } from "@/lib/regras/preco-regiao";
 import { descontoPrimeiroPedido, mesmoEndereco, PRIMEIRO_PEDIDO, type Endereco } from "@/lib/regras/primeiro-pedido";
 import { NOTA_DIA_A_COMBINAR, semDataNoPedido } from "@/lib/regras/rota-semanal";
 import { normalizarWhatsapp } from "@/lib/regras/telefone";
@@ -20,6 +21,13 @@ import { rotaDoPedido } from "@/lib/rotas-regiao";
 
 /** Erro com texto que o cliente (ou o robô) pode ler. Desfaz a transação. */
 export class ErroDoCliente extends Error {}
+
+/** O endereço paga o preço da região e a tela ainda mostrava o normal: o cliente precisa ver o total novo antes de fechar. */
+export class PrecoDaRegiaoNaoVisto extends ErroDoCliente {
+  constructor() {
+    super("Para o seu endereço vale a tabela de Angra e Paraty. Atualizamos o total: confira e toque em fazer pedido de novo.");
+  }
+}
 
 /** "2026-13-45" passa no formato mas não existe: confere se a data volta igual. */
 export function dataExiste(s: string) {
@@ -98,6 +106,8 @@ export type ResumoPedido = {
   acrescimo_cartao_centavos: number;
   total_centavos: number;
   distancia_km: number | null;
+  /** preço da tabela de Angra e Paraty */
+  preco_regiao: boolean;
 };
 
 export type PedidoCriado = { id: string; numero: number; codigo: string; semData: boolean; nomes: ResumoPedido["itens"]; resumo: ResumoPedido };
@@ -130,6 +140,8 @@ export async function criarPedidoCatalogo(
     ipHash?: string | null;
     /** linha a mais na observação do pedido */
     nota?: string;
+    /** false = a tela mostrou o preço normal; se o endereço for da região, recusa e pede para conferir */
+    viuPrecoRegiao?: boolean;
     antesDeGravar?: (q: Consulta, clienteId: string, resumo: ResumoPedido) => Promise<void>;
   },
 ): Promise<PedidoCriado> {
@@ -146,8 +158,8 @@ export async function criarPedidoCatalogo(
 
   return emTransacao(async (q) => {
     // cliente pelo WhatsApp: quem já é cliente cai no cadastro dele; quem é novo ganha um cadastro
-    let [cliente] = await q<{ id: string; distancia_km: number | null; pedido_minimo_manual: number | null; nome_loja: string; ja_comprava: boolean }>(
-      `select c.id, c.distancia_km, c.pedido_minimo_manual, c.nome_loja,
+    let [cliente] = await q<{ id: string; distancia_km: number | null; pedido_minimo_manual: number | null; nome_loja: string; cidade: string | null; bairro: string | null; ja_comprava: boolean }>(
+      `select c.id, c.distancia_km, c.pedido_minimo_manual, c.nome_loja, c.cidade, c.bairro,
               exists (select 1 from pedidos p where p.cliente_id = c.id and p.status <> 'cancelado') as ja_comprava
          from clientes c where c.whatsapp = $1 and not c.loja_propria and not c.consumidor_final for update`,
       [whatsapp],
@@ -156,7 +168,7 @@ export async function criarPedidoCatalogo(
       [cliente] = await q(
         `insert into clientes (nome_loja, responsavel, whatsapp, cep, logradouro, numero, bairro, cidade, uf, veio_do_catalogo, observacoes)
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, true, 'Cadastro feito pelo próprio cliente no catálogo: confira o endereço e a distância.')
-         returning id, distancia_km, pedido_minimo_manual, nome_loja, false as ja_comprava`,
+         returning id, distancia_km, pedido_minimo_manual, nome_loja, cidade, bairro, false as ja_comprava`,
         [
           d.loja,
           d.responsavel || null,
@@ -175,6 +187,13 @@ export async function criarPedidoCatalogo(
       cliente = { ...cliente, distancia_km: kmCalculado };
     }
 
+    const naRegiao = d.tipo === "entrega" && entregaPagaPrecoDaRegiao(cliente, d, kmCalculado);
+    const especial = naRegiao ? precoAngraParaty(catalogo) : null;
+    const precos = especial ? new Map(especial.produtos.map((p) => [p.id, p])) : produtos;
+    if (naRegiao && o.viuPrecoRegiao === false && d.itens.some((i) => i.quantidade > 0 && precos.get(i.produto_id)!.preco_centavos !== produtos.get(i.produto_id)!.preco_centavos)) {
+      throw new PrecoDaRegiaoNaoVisto();
+    }
+
     const direito1 = !cliente.ja_comprava && (await temDireitoPrimeiroPedido(q, { clienteId: cliente.id, whatsapp, endereco: d, excetoPedido: null }));
     const calcular = (desconto_pedido_centavos: number) =>
       calcularPedido(
@@ -188,8 +207,8 @@ export async function criarPedidoCatalogo(
           hora_agendada: null,
           desconto_pedido_centavos,
         },
-        produtos,
-        regras,
+        precos,
+        especial?.regras ?? regras,
         cfg,
       );
     let calc = calcular(0);
@@ -207,12 +226,15 @@ export async function criarPedidoCatalogo(
       acrescimo_cartao_centavos: calc.acrescimo_cartao_centavos,
       total_centavos: calc.total_centavos,
       distancia_km: d.tipo === "entrega" && cliente.distancia_km != null ? Number(cliente.distancia_km) : null,
+      preco_regiao: naRegiao,
     };
     await o.antesDeGravar?.(q, cliente.id, resumo);
 
     // o que o cliente escreveu e não bate com o cadastro vai na observação, para a equipe conferir
     const notas = [
       semData ? NOTA_DIA_A_COMBINAR : "",
+      naRegiao ? NOTA_PRECO_REGIAO : "",
+      !naRegiao && d.tipo === "entrega" && ehAngraOuParaty(d) && cliente.distancia_km == null ? NOTA_CONFERIR_DISTANCIA : "",
       o.nota ?? "",
       d.observacoes,
       cliente.nome_loja.toLowerCase() !== d.loja.toLowerCase() ? `Nome informado no catálogo: ${d.loja}` : "",
