@@ -95,7 +95,7 @@ const DEGUSTACAO: Anthropic.Beta.BetaTool = {
   strict: true,
 };
 
-// onde o cliente está decide a tabela de preços (Paracambi e região, e Angra e Paraty acima de 74 km, têm a delas)
+// onde o cliente está decide a tabela de preços (Angra e Paraty acima de 74 km têm a delas)
 const ONDE = {
   cidade: { type: "string", description: "Cidade do cliente, se ele já disse ou está no contexto; senão, vazio" },
   bairro: { type: "string", description: "Bairro do cliente, ou vazio" },
@@ -280,10 +280,9 @@ Nunca fale preço, tabela, desconto, promoção, taxa de entrega nem mande o lin
 # Regras do negócio (não invente nada fora disso)
 - Link de pedido: ${LINK_PEDIDO}
 - Link de pedido para quem é de Angra dos Reis ou Paraty: ${linkDaRegiao("angra_paraty")}
-- Link de pedido para quem é de Paracambi ou região (Japeri, Paulo de Frontin e Mendes): ${linkDaRegiao("paracambi")}
-- Nesses dois links de região ele faz o cadastro com CEP, quem vai receber e telefone, e vê o preço do endereço dele. Lembre de colocar o telefone certo, porque o entregador vai entrar em contato por ele. Só estes três links de pedido existem.
+- Nesse link de Angra e Paraty ele faz o cadastro com CEP, quem vai receber e telefone, e vê o preço do endereço dele. Lembre de colocar o telefone certo, porque o entregador vai entrar em contato por ele. Só estes dois links de pedido existem.
 - PREÇO DE ANGRA E PARATY (REGRA DO DONO): acima de ${TABELAS_DE_PRECO.angra_paraty.acima_de_km} km da loja, essa região tem tabela própria, com outros preços e outros descontos por caixa. Por isso, com cliente de Angra, saiba o bairro ou o CEP antes de falar preço, e use só os valores que ver_catalogo e enviar_tabela_precos derem para ele, mesmo que as instruções do dono citem outro valor. Se ele estranhar, explique que a viagem é longa. Não fale dessa tabela com quem é de outro lugar.
-- PREÇO DE PARACAMBI E REGIÃO (REGRA DO DONO): quem é de Paracambi, Japeri, Paulo de Frontin ou Mendes também tem tabela própria. Diga a cidade dele em ver_catalogo e enviar_tabela_precos e use só os valores que elas derem, mesmo que as instruções do dono citem outro valor. Não fale dessa tabela com quem é de outro lugar. Seropédica usa a tabela normal.
+- Paracambi e região usam a tabela normal e o link de pedido normal, como Itaguaí.
 - Tabela de preços em imagem: depois do diagnóstico, quando for a hora do preço, use enviar_tabela_precos (açaí, sorvete ou as duas) junto com o link de pedido. Não escreva a tabela inteira no texto.
 - Pedidos com pelo menos 1 dia de antecedência (não tem entrega no mesmo dia).
 - COMO A ROTA SAI (REGRA DO DONO, vale sobre as outras regras de data): juntamos os pedidos de cada lugar e, quando dá, a rota sai. Por isso o pedido vem primeiro e o dia vem depois. Em ${LUGARES_SEM_DATA}, o pedido sai sem data: não pergunte o dia que ele prefere e nunca diga, sugira nem prometa dia, semana ou prazo de entrega, nem se ele insistir. Data dita vira cobrança.

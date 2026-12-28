@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { calcularDescontos } from "@/lib/regras/pedido";
-import { aplicarTabela, regiaoDePreco, tabelaDaEntrega, tabelaDaEntregaComCadastro, tabelaDoPedido } from "@/lib/regras/preco-regiao";
+import { aplicarTabela, tabelaDaEntrega, tabelaDaEntregaComCadastro } from "@/lib/regras/preco-regiao";
 
 const p = (id: string, linha: string, categoria: string, tamanho_litros: number, preco_centavos: number) => ({ id, linha, linha_id: linha, categoria, tamanho_litros, preco_centavos });
 const catalogo = [
@@ -34,38 +34,9 @@ describe("quem paga a tabela de Angra e Paraty", () => {
   });
 });
 
-describe("quem paga a tabela de Paracambi", () => {
-  it("Paracambi e as vizinhas, com ou sem distância; Seropédica não", () => {
-    for (const cidade of ["Paracambi", "PARACAMBI - RJ", "Japeri", "Engenheiro Paulo de Frontin", "Mendes"]) {
-      expect(tabelaDaEntrega({ cidade, bairro: "Centro" }, null)).toBe("paracambi");
-      expect(tabelaDaEntrega({ cidade, bairro: "Santa Cruz" }, 43)).toBe("paracambi");
-    }
-    expect(regiaoDePreco({ cidade: "", bairro: "Paracambi" })).toBe("paracambi");
-    expect(regiaoDePreco({ cidade: "Seropédica", bairro: "Boa Esperança" })).toBeNull();
-    expect(regiaoDePreco({ cidade: "Itaguaí", bairro: "Estrada de Paracambi" })).toBeNull();
-    expect(regiaoDePreco({ cidade: "Itaguaí", bairro: "Vila Mendes" })).toBeNull();
-  });
-
-  it("pedido de antes da regra fica no preço normal", () => {
-    const p = { cidade: "Paracambi", bairro: "Guarajuba", distancia_km: 43.3 };
-    expect(tabelaDoPedido(p, "2026-12-27T20:00:00Z")).toBeNull();
-    expect(tabelaDoPedido(p, new Date("2026-12-29T12:00:00Z"))).toBe("paracambi");
-  });
-});
-
-describe("tabela de Paracambi", () => {
-  const { produtos, regras } = aplicarTabela("paracambi", catalogo);
-  const mapa = new Map(produtos.map((x) => [x.id, x]));
-
-  it("sorvete a R$ 84 e R$ 88, açaí no preço normal", () => {
-    expect(Object.fromEntries(produtos.map((x) => [x.id, x.preco_centavos]))).toEqual({ banana10: 9800, banana5: 5500, ninho10: 10300, flocos: 8400, oreo: 8800, creme: 8800 });
-  });
-
-  it("R$ 2 a menos por caixa a partir de 10, no açaí e no sorvete, contados separados", () => {
-    const d = calcularDescontos([{ produto_id: "banana10", quantidade: 10 }, { produto_id: "flocos", quantidade: 9 }], mapa, regras);
-    expect(Object.fromEntries(d)).toEqual({ banana10: 2000 });
-    const s = calcularDescontos([{ produto_id: "flocos", quantidade: 6 }, { produto_id: "oreo", quantidade: 4 }], mapa, regras);
-    expect(Object.fromEntries(s)).toEqual({ flocos: 1200, oreo: 800 });
+describe("Paracambi e região", () => {
+  it("paga o preço normal", () => {
+    for (const cidade of ["Paracambi", "Japeri", "Engenheiro Paulo de Frontin", "Mendes", "Seropédica"]) expect(tabelaDaEntrega({ cidade, bairro: "Centro" }, 90)).toBeNull();
   });
 });
 

@@ -112,31 +112,13 @@ describe.skipIf(!URL)("preço de Angra e Paraty nos pedidos", () => {
     expect((await ler()).subtotal).toBe(70000);
   });
 
-  it("Paracambi: R$ 84 com R$ 2 a menos em 10 caixas, sem data; alterar mantém a tabela", async () => {
-    mapa.km = null; // não depende do mapa
-    const paracambi = { cidade: "Paracambi", bairro: "Guarajuba" };
-    expect(await pedir({ ...paracambi, preco_regiao: null })).toMatchObject({ ok: false, preco_regiao: "paracambi" });
-    expect(await pedir({ ...paracambi, preco_regiao: "paracambi" })).toMatchObject({ ok: true });
+  it("Paracambi paga o preço normal, sem data, mesmo com a tela aberta na tabela antiga", async () => {
+    mapa.km = 50;
+    expect(await pedir({ cidade: "Paracambi", bairro: "Guarajuba", preco_regiao: "paracambi" })).toMatchObject({ ok: true });
     const p = await ler();
-    expect(p).toMatchObject({ subtotal: 84000, desconto_caixas: 2000 });
-    expect(p.observacoes).toContain(TABELAS_DE_PRECO.paracambi.nota);
-    expect(p.observacoes).toContain("Quem vai receber: Ana · ");
+    expect(p.subtotal).toBe(70000);
     expect(p.observacoes).toContain("Dia a combinar");
-    await idade("2027-01-05T12:00:00Z");
-    expect(await acoes.alterarPedidoCatalogo({ codigo: p.codigo, tipo: "entrega", forma_pagamento: "pix", data: dia, itens: [{ produto_id: acai, quantidade: 10 }] })).toMatchObject({ ok: true });
-    const depois = await ler();
-    expect(depois).toMatchObject({ subtotal: 98000, desconto_caixas: 2000 });
-    expect(depois.observacoes.split(TABELAS_DE_PRECO.paracambi.nota)).toHaveLength(2);
-  });
-
-  it("robô usa a tabela de Paracambi pela cidade ou pelo cadastro, e a normal em Seropédica", async () => {
-    mapa.km = null;
-    const dito = (cidade: string) => tabelaDoCliente(ZAP, { cidade, bairro: "", cep: "" });
-    expect(await dito("Paracambi")).toBe("paracambi");
-    expect(await dito("Japeri")).toBe("paracambi");
-    expect(await dito("Seropédica")).toBe("normal");
-    await c.query(`insert into clientes (nome_loja, whatsapp, cidade) values ('L', $1, 'Paracambi')`, [ZAP]);
-    expect(await dito("")).toBe("paracambi");
+    expect(await tabelaDoCliente(ZAP, { cidade: "Paracambi", bairro: "", cep: "" })).toBe("normal");
   });
 
   it("robô escolhe a tabela pelo cadastro, depois pelo que o cliente disse", async () => {

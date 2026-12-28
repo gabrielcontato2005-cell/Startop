@@ -2,7 +2,7 @@ import type { ProdutoPreco, RegraDesconto } from "./pedido";
 import { regiaoDoEndereco } from "./regioes";
 
 /** Regiões com tabela de preços própria. */
-export const REGIOES_DE_PRECO = ["angra_paraty", "paracambi"] as const;
+export const REGIOES_DE_PRECO = ["angra_paraty"] as const;
 export type RegiaoDePreco = (typeof REGIOES_DE_PRECO)[number];
 
 type Grupo = "acai" | "sorvete";
@@ -42,33 +42,14 @@ export const TABELAS_DE_PRECO: Record<RegiaoDePreco, Tabela> = {
     desde: "2026-12-27T14:20:00Z",
     nota: "📍 Preço de Angra e Paraty nas caixas de 10 L (acima de 74 km).",
   },
-  paracambi: {
-    nome: "Paracambi e região",
-    pergunta: "É de Paracambi ou região?",
-    pagina: "/pedir/paracambi",
-    artes: { acai: "/catalogo/tabela-acai-paracambi.png", sorvete: "/catalogo/tabela-sorvetes-paracambi.png" },
-    acima_de_km: null,
-    precos: { acai: null, sorvete: { tradicional: 8400, premium: 8800 } },
-    desconto: { acai: 200, sorvete: 200 },
-    desde: "2026-12-28T01:00:00Z",
-    nota: "📍 Preço de Paracambi e região nas caixas de 10 L.",
-  },
 };
-
-/** Cidades que pagam a tabela de Paracambi. Seropédica fica na tabela normal. */
-const CIDADES_PARACAMBI = /\b(paracambi|japeri|paulo de frontin|mendes)\b/;
 
 type Lugar = { cidade?: string | null; bairro?: string | null };
 
-const limpar = (t: string | null | undefined) => (t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-
 /** O endereço é de uma região com tabela própria? (Se o preço vale mesmo, quem diz é tabelaDaEntrega.) */
 export function regiaoDePreco(e: Lugar): RegiaoDePreco | null {
-  if (CIDADES_PARACAMBI.test(limpar(e.cidade))) return "paracambi";
   const regiao = regiaoDoEndereco(e);
-  if (regiao === "angra" || regiao === "paraty") return "angra_paraty";
-  // cidade em branco ou trocada ("RJ") e Paracambi escrito no bairro
-  return !regiaoDoEndereco({ cidade: e.cidade }) && /\bparacambi\b/.test(limpar(e.bairro)) ? "paracambi" : null;
+  return regiao === "angra" || regiao === "paraty" ? "angra_paraty" : null;
 }
 
 /** Tabela que a entrega neste endereço paga; null = preço normal. Sem distância, Angra fica no normal e Paraty não, porque fica toda acima do limite. */
