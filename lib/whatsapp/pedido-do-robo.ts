@@ -8,6 +8,7 @@ import { formatarReais } from "@/lib/regras/dinheiro";
 import { foraDoRaio } from "@/lib/regras/entrega";
 import { formatarData } from "@/lib/regras/horario";
 import { codigoDoProduto, totalFoiMostrado } from "@/lib/regras/pedido-do-robo";
+import { TABELAS_DE_PRECO } from "@/lib/regras/preco-regiao";
 import { semDataNoPedido } from "@/lib/regras/rota-semanal";
 
 // O robô lança no sistema o pedido que o cliente fechou na conversa (pedido do dono, 27/12/2026).
@@ -176,7 +177,7 @@ export async function fazerPedido(entrada: Entrada, c: Quem, site: string): Prom
         : `Retirada na loja em ${formatarData(dados.data)}`,
       dados.tipo === "entrega" ? (semData ? "Dia da entrega: a combinar com a equipe" : `Dia preferido: ${formatarData(dados.data)} (a equipe confirma)`) : "",
       `Pagamento na ${dados.tipo}: ${PAGAMENTO[dados.forma_pagamento]}${r.acrescimo_cartao_centavos > 0 ? ` (acréscimo de ${formatarReais(r.acrescimo_cartao_centavos)} já no total)` : ""}`,
-      r.preco_regiao ? "Os preços já são os da tabela de Angra e Paraty." : "",
+      r.preco_regiao ? `Os preços já são os da tabela de ${TABELAS_DE_PRECO[r.preco_regiao].nome}.` : "",
       `TOTAL: ${formatarReais(r.total_centavos)}`,
     ]
       .filter(Boolean)

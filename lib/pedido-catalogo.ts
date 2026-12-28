@@ -9,7 +9,7 @@ import { motivoSemEntrega, proximoDiaComEntrega } from "@/lib/regras/funcionamen
 import { formatarData, hojeSP, somarDias } from "@/lib/regras/horario";
 import type { Origem } from "@/lib/regras/lead";
 import { calcularPedido } from "@/lib/regras/pedido";
-import { ehAngraOuParaty, entregaPagaPrecoDaRegiao, NOTA_CONFERIR_DISTANCIA, NOTA_PRECO_REGIAO, precoAngraParaty } from "@/lib/regras/preco-regiao";
+import { aplicarTabela, NOTA_CONFERIR_DISTANCIA, regiaoDePreco, tabelaDaEntregaComCadastro, TABELAS_DE_PRECO, type RegiaoDePreco } from "@/lib/regras/preco-regiao";
 import { descontoPrimeiroPedido, mesmoEndereco, PRIMEIRO_PEDIDO, type Endereco } from "@/lib/regras/primeiro-pedido";
 import { NOTA_DIA_A_COMBINAR, semDataNoPedido } from "@/lib/regras/rota-semanal";
 import { normalizarWhatsapp } from "@/lib/regras/telefone";
@@ -24,8 +24,8 @@ export class ErroDoCliente extends Error {}
 
 /** O endereço paga o preço da região e a tela ainda mostrava o normal: o cliente precisa ver o total novo antes de fechar. */
 export class PrecoDaRegiaoNaoVisto extends ErroDoCliente {
-  constructor() {
-    super("Para o seu endereço vale a tabela de Angra e Paraty. Atualizamos o total: confira e toque em fazer pedido de novo.");
+  constructor(readonly regiao: RegiaoDePreco) {
+    super(`Para o seu endereço vale a tabela de ${TABELAS_DE_PRECO[regiao].nome}. Atualizamos o total: confira e toque em fazer pedido de novo.`);
   }
 }
 
@@ -106,8 +106,8 @@ export type ResumoPedido = {
   acrescimo_cartao_centavos: number;
   total_centavos: number;
   distancia_km: number | null;
-  /** preço da tabela de Angra e Paraty */
-  preco_regiao: boolean;
+  /** tabela da região que valeu no pedido; null = preço normal */
+  preco_regiao: RegiaoDePreco | null;
 };
 
 export type PedidoCriado = { id: string; numero: number; codigo: string; semData: boolean; nomes: ResumoPedido["itens"]; resumo: ResumoPedido };
@@ -140,8 +140,8 @@ export async function criarPedidoCatalogo(
     ipHash?: string | null;
     /** linha a mais na observação do pedido */
     nota?: string;
-    /** false = a tela mostrou o preço normal; se o endereço for da região, recusa e pede para conferir */
-    viuPrecoRegiao?: boolean;
+    /** tabela que a tela mostrou (null = normal); se o endereço paga outra, recusa e pede para conferir */
+    viuPrecoRegiao?: RegiaoDePreco | null;
     antesDeGravar?: (q: Consulta, clienteId: string, resumo: ResumoPedido) => Promise<void>;
   },
 ): Promise<PedidoCriado> {
@@ -187,11 +187,12 @@ export async function criarPedidoCatalogo(
       cliente = { ...cliente, distancia_km: kmCalculado };
     }
 
-    const naRegiao = d.tipo === "entrega" && entregaPagaPrecoDaRegiao(cliente, d, kmCalculado);
-    const especial = naRegiao ? precoAngraParaty(catalogo) : null;
+    const regiao = d.tipo === "entrega" ? tabelaDaEntregaComCadastro(cliente, d, kmCalculado) : null;
+    const especial = regiao && aplicarTabela(regiao, catalogo);
     const precos = especial ? new Map(especial.produtos.map((p) => [p.id, p])) : produtos;
-    if (naRegiao && o.viuPrecoRegiao === false && d.itens.some((i) => i.quantidade > 0 && precos.get(i.produto_id)!.preco_centavos !== produtos.get(i.produto_id)!.preco_centavos)) {
-      throw new PrecoDaRegiaoNaoVisto();
+    if (regiao && o.viuPrecoRegiao !== undefined && o.viuPrecoRegiao !== regiao) {
+      const vistos = o.viuPrecoRegiao ? new Map(aplicarTabela(o.viuPrecoRegiao, catalogo).produtos.map((p) => [p.id, p])) : produtos;
+      if (d.itens.some((i) => i.quantidade > 0 && precos.get(i.produto_id)!.preco_centavos !== vistos.get(i.produto_id)!.preco_centavos)) throw new PrecoDaRegiaoNaoVisto(regiao);
     }
 
     const direito1 = !cliente.ja_comprava && (await temDireitoPrimeiroPedido(q, { clienteId: cliente.id, whatsapp, endereco: d, excetoPedido: null }));
@@ -226,15 +227,15 @@ export async function criarPedidoCatalogo(
       acrescimo_cartao_centavos: calc.acrescimo_cartao_centavos,
       total_centavos: calc.total_centavos,
       distancia_km: d.tipo === "entrega" && cliente.distancia_km != null ? Number(cliente.distancia_km) : null,
-      preco_regiao: naRegiao,
+      preco_regiao: regiao,
     };
     await o.antesDeGravar?.(q, cliente.id, resumo);
 
     // o que o cliente escreveu e não bate com o cadastro vai na observação, para a equipe conferir
     const notas = [
       semData ? NOTA_DIA_A_COMBINAR : "",
-      naRegiao ? NOTA_PRECO_REGIAO : "",
-      !naRegiao && d.tipo === "entrega" && ehAngraOuParaty(d) && cliente.distancia_km == null ? NOTA_CONFERIR_DISTANCIA : "",
+      regiao ? TABELAS_DE_PRECO[regiao].nota : "",
+      !regiao && d.tipo === "entrega" && regiaoDePreco(d) === "angra_paraty" && cliente.distancia_km == null ? NOTA_CONFERIR_DISTANCIA : "",
       o.nota ?? "",
       d.observacoes,
       cliente.nome_loja.toLowerCase() !== d.loja.toLowerCase() ? `Nome informado no catálogo: ${d.loja}` : "",

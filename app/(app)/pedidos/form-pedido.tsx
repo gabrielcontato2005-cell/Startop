@@ -10,7 +10,7 @@ import { motivoSemEntrega, proximoDiaComEntrega } from "@/lib/regras/funcionamen
 import { formatarData } from "@/lib/regras/horario";
 import { descontoPedidoNaEdicao } from "@/lib/regras/primeiro-pedido";
 import { ORIGEM_VENDA, calcularPedido, precoConsumidor, precoDeCusto, type FormaPagamento, type OrigemVenda, type RegraDesconto, type TipoPedido } from "@/lib/regras/pedido";
-import { pagaPrecoDaRegiao, precoAngraParaty } from "@/lib/regras/preco-regiao";
+import { aplicarTabela, tabelaDaEntrega, tabelaDoPedido, TABELAS_DE_PRECO } from "@/lib/regras/preco-regiao";
 import { formatarWhatsapp } from "@/lib/regras/telefone";
 import { habitosDoCliente, salvarPedido } from "./acoes";
 
@@ -32,8 +32,8 @@ export type PedidoInicial = {
   fiado?: boolean;
   /** desconto no total (1º pedido) que o pedido já tem */
   desconto_pedido_centavos?: number;
-  /** pedido de antes do preço de Angra e Paraty: continua com o preço normal */
-  antes_da_regra_regiao?: boolean;
+  /** pedido de antes da tabela da região continua com o preço normal */
+  criado_em: Date;
   itens: { produto_id: string; quantidade: number }[];
 };
 
@@ -114,12 +114,13 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
   );
   const consumidor = useMemo(() => (avulso ? precoConsumidor(mapaProdutos) : null), [avulso, mapaProdutos]);
   const especial = aCusto ?? consumidor;
-  const naRegiao = !especial && tipo === "entrega" && !inicial?.antes_da_regra_regiao && !!cliente && pagaPrecoDaRegiao(cliente, cliente.distancia_km);
+  const regiaoDoPedido =
+    especial || tipo !== "entrega" || !cliente ? null : inicial ? tabelaDoPedido(cliente, inicial.criado_em) : tabelaDaEntrega(cliente, cliente.distancia_km);
   const regiao = useMemo(() => {
-    if (!naRegiao) return null;
-    const r = precoAngraParaty(produtos);
+    if (!regiaoDoPedido) return null;
+    const r = aplicarTabela(regiaoDoPedido, produtos);
     return { produtos: new Map(r.produtos.map((p) => [p.id, p])), regras: r.regras };
-  }, [naRegiao, produtos]);
+  }, [regiaoDoPedido, produtos]);
   const precos = especial?.produtos ?? regiao?.produtos ?? mapaProdutos;
   const calcular = (desconto_pedido_centavos: number) =>
     calcularPedido(
@@ -310,7 +311,7 @@ export default function FormPedido({ clientes, produtos, regras, config, custos,
               {calc.pedido_minimo != null && !aCusto && ` · mínimo ${calc.pedido_minimo} cx`}
             </div>
           )}
-          {naRegiao && <div className="mt-1 text-sm font-semibold text-amarelo">📍 Preço de Angra e Paraty (acima de 74 km) nas caixas de 10 L</div>}
+          {regiaoDoPedido && <div className="mt-1 text-sm font-semibold text-amarelo">{TABELAS_DE_PRECO[regiaoDoPedido].nota}</div>}
           {aCusto && <div className="mt-1 text-sm font-semibold text-violet-300">Loja própria: preço de custo, fora do faturamento e do lucro</div>}
         </div>
         {!inicial && (
