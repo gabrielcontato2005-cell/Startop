@@ -9,7 +9,7 @@ import { tabelaDoPedido, type RegiaoDePreco } from "@/lib/regras/preco-regiao";
 import { semDataNoPedido } from "@/lib/regras/rota-semanal";
 import Catalogo, { type Edicao, type ItemCatalogo } from "./catalogo";
 
-// Tela do catálogo público (/pedir, /pedir/angra e /pedir/paracambi): o cliente escolhe os sabores e faz o pedido, que entra no sistema como "novo".
+// Tela do catálogo público (/pedir e /pedir/angra): o cliente escolhe os sabores e faz o pedido, que entra no sistema como "novo".
 // Não exige login (ver proxy.ts) e só mostra nome e preço de venda: custo e estoque ficam no servidor.
 /** /pedir?editar=<código>: o cliente corrige o pedido enquanto a equipe ainda não confirmou. */
 async function lerEdicao(codigo: string | undefined): Promise<Edicao | null> {

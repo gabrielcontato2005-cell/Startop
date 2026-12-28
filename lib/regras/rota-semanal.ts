@@ -1,4 +1,3 @@
-import { regiaoDePreco } from "./preco-regiao";
 import { regiaoDoEndereco, type RegiaoId } from "./regioes";
 import type { Ponto } from "./rota-dia";
 
@@ -31,9 +30,18 @@ export const MINIMOS_DE_ROTA: Record<LugarDaRota, { nome: string; caixas: number
   paracambi: { nome: "Paracambi e região", caixas: 50 },
 };
 
+const limpar = (t: string | null | undefined) => (t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/** Paracambi e as vizinhas que vão na mesma rota. Seropédica fica fora. */
+function emParacambi(e: { cidade?: string | null; bairro?: string | null }): boolean {
+  if (/\b(paracambi|japeri|paulo de frontin|mendes)\b/.test(limpar(e.cidade))) return true;
+  // cidade em branco ou trocada ("RJ") e Paracambi escrito no bairro
+  return !regiaoDoEndereco({ cidade: e.cidade }) && /\bparacambi\b/.test(limpar(e.bairro));
+}
+
 /** Lugar cuja rota depende de quantidade. Muriqui e Coroa Grande contam separados de Mangaratiba e Itaguaí. null = sem quantidade. */
 export function lugarDaRota(e: { cidade?: string | null; bairro?: string | null }, ponto?: Ponto | null): LugarDaRota | null {
-  if (regiaoDePreco(e) === "paracambi") return "paracambi";
+  if (emParacambi(e)) return "paracambi";
   const regiao = regiaoDoEndereco(e, ponto);
   const texto = `${e.bairro ?? ""} ${e.cidade ?? ""}`;
   if (regiao === "mangaratiba") return /\bmuriqui\b/i.test(texto) ? "muriqui" : "mangaratiba";

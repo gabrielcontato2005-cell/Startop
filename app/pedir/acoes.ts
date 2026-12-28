@@ -38,11 +38,11 @@ const Entrada = z.object({
   observacoes: z.string().trim().max(500).optional().default(""),
   itens: z.array(z.object({ produto_id: z.uuid(), quantidade: z.number().int().min(0).max(500) })).max(100),
   busca: z.string().max(2000).optional().default(""),
-  /** tabela da região que a tela mostrava (null = preço normal); true/false é de tela aberta antes de existir Paracambi */
+  /** tabela da região que a tela mostrava (null = preço normal); true/false e "paracambi" são de tela aberta com uma versão antiga (Paracambi voltou ao preço normal em 28/12/2026) */
   preco_regiao: z
-    .union([z.enum(REGIOES_DE_PRECO), z.boolean()])
+    .union([z.enum(REGIOES_DE_PRECO), z.literal("paracambi"), z.boolean()])
     .nullish()
-    .transform((v): RegiaoDePreco | null | undefined => (v === true ? "angra_paraty" : v === false ? null : v)),
+    .transform((v): RegiaoDePreco | null | undefined => (v === true ? "angra_paraty" : v === false || v === "paracambi" ? null : v)),
   inicio: z.number().int().nonnegative(),
   armadilha: z.string().optional().default(""),
 });
@@ -122,7 +122,7 @@ const Alteracao = z.object({
 export type EntradaAlteracao = z.input<typeof Alteracao>;
 
 /** Notas automáticas que são refeitas a cada alteração (as outras linhas da observação ficam). */
-const NOTA_REFEITA = /^(📅 Dia a combinar|📍 Preço de (?:Angra e Paraty|Paracambi)|Abaixo do mínimo|1º pedido abaixo do mínimo|Taxa de entrega a definir|✏️ Alterado pelo cliente|Obs\. na alteração|🎁 Desconto de 1º pedido|Sem desconto de 1º pedido)/;
+const NOTA_REFEITA = /^(📅 Dia a combinar|📍 Preço de Angra e Paraty|Abaixo do mínimo|1º pedido abaixo do mínimo|Taxa de entrega a definir|✏️ Alterado pelo cliente|Obs\. na alteração|🎁 Desconto de 1º pedido|Sem desconto de 1º pedido)/;
 
 /**
  * O cliente corrige o próprio pedido pelo link de acompanhamento. Só vale enquanto o pedido está "novo"

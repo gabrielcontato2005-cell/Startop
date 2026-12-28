@@ -16,11 +16,11 @@ export async function tabelaDoCliente(whatsapp: string, dito: { cidade: string; 
     [whatsapp],
   );
   const doCadastro = cadastro && regiaoDePreco(cadastro);
-  if (doCadastro && (cadastro.distancia_km != null || doCadastro === "paracambi")) return tabelaDaEntrega(cadastro, cadastro.distancia_km) ?? "normal";
+  if (doCadastro && cadastro.distancia_km != null) return tabelaDaEntrega(cadastro, cadastro.distancia_km) ?? "normal";
   const regiao = regiaoDePreco(dito);
   if (!regiao) return "normal";
-  // Paraty e Paracambi não dependem da distância
-  if (regiao === "paracambi" || regiaoDoEndereco(dito) === "paraty") return regiao;
+  // Paraty não depende da distância
+  if (regiaoDoEndereco(dito) === "paraty") return regiao;
   if (!dito.bairro.trim() && !dito.cep.trim()) return "falta_endereco";
   const km = await distanciaAteCliente(lojaDe(await lerConfig()), { ...dito, logradouro: "", numero: "", uf: "RJ" }).catch(() => null);
   if (km == null) return "falta_endereco";

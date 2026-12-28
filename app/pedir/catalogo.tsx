@@ -45,7 +45,7 @@ type Props = {
   enderecoLoja: string;
   /** cliente corrigindo um pedido que ainda não foi confirmado (veio do link de acompanhamento) */
   editando?: Edicao | null;
-  /** aba de uma região com tabela própria (/pedir/angra, /pedir/paracambi): o cadastro vem antes do catálogo, para mostrar o preço certo do endereço */
+  /** aba de uma região com tabela própria (/pedir/angra): o cadastro vem antes do catálogo, para mostrar o preço certo do endereço */
   abaRegiao?: RegiaoDePreco | null;
 };
 
