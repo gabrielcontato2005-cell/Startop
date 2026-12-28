@@ -230,7 +230,7 @@ export default function Catalogo({ itens: itensNormais, regras: regrasNormais, c
     };
   }, [calcularAgora, tipo, editando, cep, logradouro, numero, bairro, cidade, uf, zap]);
 
-  // Angra: o cliente pede sem escolher data (o servidor confere de novo ao gravar)
+  // rota longa (Angra, Paraty, Paracambi): o cliente pede sem escolher data (o servidor confere de novo ao gravar)
   const semData = tipo === "entrega" && (editando ? Boolean(editando.sem_data) : semDataNoPedido({ cidade, bairro }));
   // região com tabela própria: o entregador liga para quem vai receber
   const dizQuemRecebe = tipo === "entrega" && !editando && regiaoDePreco({ cidade, bairro }) != null;

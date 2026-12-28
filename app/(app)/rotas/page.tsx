@@ -9,7 +9,7 @@ import { cidadeParaMapa, ehRegiao, nomeRegiao, pontoNaRegiao, ORDEM_REGIOES, est
 import { horariosDeChegada, linkNavegar, linksGoogleMaps, ordenarParadas, trechosEstimados, type Ponto, type Trecho } from "@/lib/regras/rota-dia";
 import { formatarWhatsapp, linkWhatsapp } from "@/lib/regras/telefone";
 import { localizarEndereco, textoEndereco, trechosPelaRua, type Endereco } from "@/lib/rota";
-import { resumoDaRota, rotasMontadas } from "@/lib/rotas-regiao";
+import { resumoDaRota, rotasJuntando, rotasMontadas } from "@/lib/rotas-regiao";
 import { exigirUsuario } from "@/lib/sessao";
 import { BotaoAvancar } from "../pedidos/botoes-status";
 import { marcarDegustacaoFeita } from "./acoes";
@@ -272,7 +272,7 @@ export default async function Rotas({ searchParams }: PageProps<"/rotas">) {
       ? { lat: Number(cfg.fabrica_lat), lng: Number(cfg.fabrica_lng) }
       : await localizarEndereco({ logradouro: cfg.fabrica_endereco, cidade: "Itaguaí", uf: "RJ", cep: cfg.fabrica_cep ?? "" });
 
-  const [todas, atrasadas, montadas] = await Promise.all([lerParadas(data, tipo, dono), lerAtrasadas(hoje), rotasMontadas(hoje, somarDias(hoje, 14))]);
+  const [todas, atrasadas, montadas, juntando] = await Promise.all([lerParadas(data, tipo, dono), lerAtrasadas(hoje), rotasMontadas(hoje, somarDias(hoje, 14)), rotasJuntando()]);
   const diasMontados = [...new Set(montadas.map((r) => r.data))];
   // cada região é uma rota; ?regiao=mangaratiba,angra junta duas no mesmo dia
   const comParada = ORDEM_REGIOES.filter((r) => todas.some((p) => p.regiao === r));
@@ -373,6 +373,24 @@ export default async function Rotas({ searchParams }: PageProps<"/rotas">) {
         ]}
         ativo={tipo}
       />
+
+      {juntando.map((r) => (
+        <div key={r.lugar} className="mb-4 rounded-2xl bg-white/[0.04] p-4 ring-1 ring-white/10">
+          <div className="flex items-baseline justify-between gap-3">
+            <b>📦 Juntando para {r.lugar}</b>
+            <span className="whitespace-nowrap font-bold tabular-nums text-amarelo">
+              {r.caixas} de {r.minimo} caixas
+            </span>
+          </div>
+          <div className="mt-2 h-2 overflow-hidden rounded-full bg-black/40">
+            <div className="h-full rounded-full bg-amarelo" style={{ width: `${Math.min(100, (r.caixas / r.minimo) * 100)}%` }} />
+          </div>
+          <p className="mt-2 text-sm text-white/65">
+            {r.caixas >= r.minimo ? "Já bateu a quantidade: dá para marcar o dia da rota." : `Faltam ${r.minimo - r.caixas} para a rota sair.`} {r.pedidos} {r.pedidos === 1 ? "pedido" : "pedidos"} até agora, sem contar os
+            confirmados com dia que já passou.
+          </p>
+        </div>
+      ))}
 
       {diasMontados.length > 0 && (
         <details open className="mb-4 rounded-2xl bg-white/[0.04] p-4 ring-1 ring-white/10">

@@ -15,7 +15,7 @@ import { regiaoDoEndereco } from "@/lib/regras/regioes";
 import { distanciaAteCliente } from "@/lib/rota";
 import { codigoDoProduto } from "@/lib/regras/pedido-do-robo";
 import { aplicarTabela, regiaoDePreco, tabelaDaEntrega, TABELAS_DE_PRECO, type RegiaoDePreco } from "@/lib/regras/preco-regiao";
-import { proximasRotas } from "@/lib/rotas-regiao";
+import { proximasRotas, resumoJuntando, rotaJuntandoDe } from "@/lib/rotas-regiao";
 import { falasDaEquipe, montarHistorico, type MensagemHistorico } from "@/lib/regras/whatsapp";
 
 import { tabelaDoCliente } from "./preco-da-regiao";
@@ -268,7 +268,7 @@ Nunca fale preço, tabela, desconto, promoção, taxa de entrega nem mande o lin
 
 # Pedido pela conversa (REGRA DO DONO, vale sobre qualquer instrução de mandar o cliente fazer pelo link)
 - Quando o cliente disser na conversa o que quer comprar (sabores e quantidades), VOCÊ faz o pedido no sistema com fazer_pedido. Não mande ele refazer tudo pelo link. O link continua para quem ainda está escolhendo ou prefere montar sozinho.
-- Junte o que falta, uma pergunta por vez: sabor e tamanho de cada caixa, entrega ou retirada, endereço completo, forma de pagamento e, fora de Angra e Paraty, o dia que prefere. O que já está na conversa ou no cadastro não se pergunta de novo.
+- Junte o que falta, uma pergunta por vez: sabor e tamanho de cada caixa, entrega ou retirada, endereço completo, forma de pagamento e o dia que prefere (não pergunte o dia na entrega em Angra, Paraty, Paracambi e região). O que já está na conversa ou no cadastro não se pergunta de novo.
 - Com tudo na mão, chame fazer_pedido com cliente_confirmou false, mostre o resumo com o total e pergunte com estas palavras: "Posso lançar seu pedido em nosso sistema?". Pode usar uma linha por item nessa mensagem.
 - Só chame com cliente_confirmou true depois que ele responder que sim a esse resumo. "Vou ver", "quanto fica?" ou silêncio não são sim. Se ele mudar qualquer coisa, calcule e mostre o resumo de novo.
 - Nunca diga que o pedido foi feito, anotado ou registrado se fazer_pedido não respondeu PEDIDO FEITO.
@@ -283,8 +283,9 @@ Nunca fale preço, tabela, desconto, promoção, taxa de entrega nem mande o lin
 - PREÇO DE PARACAMBI E REGIÃO (REGRA DO DONO): quem é de Paracambi, Japeri, Paulo de Frontin ou Mendes também tem tabela própria. Diga a cidade dele em ver_catalogo e enviar_tabela_precos e use só os valores que elas derem, mesmo que as instruções do dono citem outro valor. Não fale dessa tabela com quem é de outro lugar. Seropédica usa a tabela normal.
 - Tabela de preços em imagem: depois do diagnóstico, quando for a hora do preço, use enviar_tabela_precos (açaí, sorvete ou as duas) junto com o link de pedido. Não escreva a tabela inteira no texto.
 - Pedidos com pelo menos 1 dia de antecedência (não tem entrega no mesmo dia).
-- Rotas semanais: as entregas saem em rotas semanais por região, cada região no seu dia. Quando falar de dia de entrega ou o cliente for fechar, explique em 1 frase que, depois do pedido, a equipe confirma com ele o dia da rota da região. O dia escolhido no link é a preferência dele: nunca garanta a data.
-- ANGRA DOS REIS, PARATY E REGIÃO (inclui Mambucaba, Frade, Japuíba, Jacuecanga, Monsuaba, Bracuí e Ilha Grande), REGRA DO DONO, vale sobre as outras regras de data: o cliente faz o pedido agora, sem data de entrega. Nunca diga, sugira nem prometa o dia da entrega, e não peça para ele esperar a equipe confirmar o dia para só depois pedir. Diga em 1 frase que o pedido feito garante o lugar dele na próxima rota da região e que a equipe entra em contato com 1 dia de antecedência para avisar da entrega, e faça o pedido por ele ou mande o link. Se ele perguntar "que dia chega?", seja honesto: o dia ainda não está marcado, a equipe avisa com 1 dia de antecedência e ele só paga quando receber. Se ele precisar de um dia certo (inauguração, evento), anote o dia, chame a equipe e convide a deixar o pedido feito com esse dia escrito na observação.${
+- COMO A ROTA SAI (REGRA DO DONO, vale para todas as regiões): cada região tem uma quantidade de caixas para a entrega sair, somando os pedidos de todos os clientes de lá (pode ser de 1 cliente ou de 10). Por isso o pedido vem primeiro e o dia vem depois. Leve o cliente a fazer o pedido agora e diga, em 1 frase, que com o pedido dele vamos montar a rota da região para entregar o mais rápido possível, e que a equipe avisa o dia. Nunca confirme nem prometa dia de entrega. Se o link ou o sistema pedir um dia, é só a preferência dele.
+- Essa quantidade é da ROTA, não do cliente: nunca diga que ele precisa comprar tudo isso e não confunda com o pedido mínimo da distância. Não fale o número de caixas da rota nem quanto falta, a não ser que a equipe já tenha dito na conversa. Se ele perguntar por que não tem dia, seja honesto: estamos juntando os pedidos da região para a rota sair, e quanto antes ele pedir, antes ela fecha. Não invente prazo.
+- ANGRA DOS REIS, PARATY E REGIÃO (inclui Mambucaba, Frade, Japuíba, Jacuecanga, Monsuaba, Bracuí e Ilha Grande) E PARACAMBI E REGIÃO (Japeri, Paulo de Frontin e Mendes), REGRA DO DONO, vale sobre as outras regras de data: o pedido sai sem data. Não pergunte o dia que ele prefere, nunca diga, sugira nem prometa o dia da entrega, e não peça para ele esperar a equipe confirmar o dia para só depois pedir. Diga que o pedido feito garante o lugar dele na próxima rota e que a equipe entra em contato com 1 dia de antecedência, e faça o pedido por ele ou mande o link. Se ele perguntar "que dia chega?", o dia ainda não está marcado, e ele só paga quando receber. Se ele precisar de um dia certo (inauguração, evento), anote o dia, chame a equipe e convide a deixar o pedido feito com esse dia escrito na observação.${
     rotaDaSemanaAberta(hojeSP())
       ? `\n- ROTA DESTA SEMANA: estamos montando nesta semana uma rota para ${ROTA_DA_SEMANA.lugar}. Diga isso 1 vez a quem é de lá, com estas palavras: "Para essa semana estamos montando uma rota para ${ROTA_DA_SEMANA.lugar}. Já pode deixar seu pedido, e com 1 dia de antecedência entraremos em contato." Não repita se já foi dito na conversa, não fale para quem é de outra região e não garanta que a entrega sai nesta semana.`
       : ""
@@ -414,6 +415,7 @@ async function executar(nome: string, entrada: Record<string, string>, c: Contat
       const tabela = tabelaDaEntrega({ cidade: entrada.cidade, bairro: entrada.bairro }, km);
       const regiao = regiaoDoEndereco({ cidade: entrada.cidade, bairro: entrada.bairro });
       const semData = semDataNoPedido({ cidade: entrada.cidade, bairro: entrada.bairro });
+      const juntando = semData ? await rotaJuntandoDe({ cidade: entrada.cidade, bairro: entrada.bairro }).catch(() => null) : null;
       const rotas = regiao && !semData ? await proximasRotas(regiao).catch(() => []) : [];
       return `Distância pela rua: ${km.toFixed(1)} km. Taxa de entrega: ${formatarReais(taxaEntregaSugerida(km, cfg))}${
         longe != null ? ` com ${pedidoMinimo(km, cfg)} caixas ou mais; abaixo disso a taxa é ${formatarReais(longe)} (R$ 2 por km, lugar acima de ${TAXA_LONGE.a_partir_km} km). Diga as duas ao cliente` : ""
@@ -429,7 +431,9 @@ async function executar(nome: string, entrada: Record<string, string>, c: Contat
           : ""
       }${
         semData
-          ? " Região de Angra e Paraty: não fale o dia da entrega. Leve o cliente a fazer o pedido agora, que sai sem data; a equipe avisa com 1 dia de antecedência."
+          ? ` Nesta região o pedido sai sem data: não fale o dia da entrega. Leve o cliente a fazer o pedido agora, que vamos montar a rota o mais rápido possível; a equipe avisa com 1 dia de antecedência.${
+              juntando ? ` (Só para você, não diga ao cliente: ${resumoJuntando(juntando)}.)` : ""
+            }`
           : rotas.length
           ? ` Rota já marcada para essa região: ${rotas.slice(0, 2).map((r) => formatarData(r.data)).join(" e ")}. Sugira esse dia no pedido; a equipe confirma.`
           : ""

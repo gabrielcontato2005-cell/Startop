@@ -3,6 +3,7 @@ import { consultar, consultarUm } from "./db";
 import { avisarEquipe } from "./push";
 import { motivoSemEntrega } from "./regras/funcionamento";
 import { formatarData, hojeSP, somarDias } from "./regras/horario";
+import { MINIMOS_DE_ROTA } from "./regras/rota-semanal";
 import { nomeRegiao, ORDEM_REGIOES, regiaoDoEndereco, type RegiaoId, type RegiaoRota } from "./regras/regioes";
 
 export type ProximaRota = { data: string; paradas: number; caixas: number };
@@ -66,6 +67,40 @@ const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um :
 /** "Angra dos Reis: 3 paradas, 45 caixas (1 a confirmar)" */
 export function resumoDaRota(r: RotaMontada): string {
   return `${nomeRegiao(r.regiao)}: ${plural(r.paradas, "parada", "paradas")}, ${plural(r.caixas, "caixa", "caixas")}${r.aConfirmar ? ` (${r.aConfirmar} a confirmar)` : ""}`;
+}
+
+export type RotaJuntando = { regioes: RegiaoId[]; lugar: string; minimo: number; caixas: number; pedidos: number };
+
+/**
+ * Quanto já juntou para cada rota que depende de quantidade. Conta a entrega ainda não confirmada ("novo", com qualquer dia, porque o
+ * dia é provisório) e a confirmada de hoje em diante. Confirmada com dia passado fica fora: ou já foi entregue e falta a baixa, ou
+ * precisa de dia novo.
+ */
+export async function rotasJuntando(): Promise<RotaJuntando[]> {
+  const pedidos = await consultar<{ caixas: number; cidade: string | null; bairro: string | null; lat: number | null; lng: number | null }>(
+    `select p.total_caixas as caixas, c.cidade, c.bairro, c.lat::float8 as lat, c.lng::float8 as lng
+       from pedidos p join clientes c on c.id = p.cliente_id
+      where p.tipo = 'entrega' and (p.status = 'novo' or (p.status in ('confirmado', 'separado') and p.data_agendada >= $1))`,
+    [hojeSP()],
+  );
+  const comRegiao = pedidos.map((p) => ({ caixas: p.caixas, regiao: regiaoDoEndereco(p, p.lat != null && p.lng != null ? { lat: p.lat, lng: p.lng } : null) }));
+  return MINIMOS_DE_ROTA.map((m) => {
+    const dela = comRegiao.filter((p) => p.regiao && m.regioes.includes(p.regiao));
+    return { regioes: m.regioes, lugar: m.lugar, minimo: m.caixas, pedidos: dela.length, caixas: dela.reduce((s, p) => s + p.caixas, 0) };
+  });
+}
+
+/** Rota em formação do endereço; null = região sem quantidade mínima definida. */
+export async function rotaJuntandoDe(e: { cidade?: string | null; bairro?: string | null }): Promise<RotaJuntando | null> {
+  const regiao = regiaoDoEndereco(e);
+  if (!regiao || !MINIMOS_DE_ROTA.some((m) => m.regioes.includes(regiao))) return null;
+  return (await rotasJuntando()).find((r) => r.regioes.includes(regiao)) ?? null;
+}
+
+/** "Rota de Angra e Paraty: 37 de 100 caixas, faltam 63" */
+export function resumoJuntando(r: RotaJuntando): string {
+  const falta = r.minimo - r.caixas;
+  return `Rota de ${r.lugar}: ${r.caixas} de ${r.minimo} caixas, ${falta > 0 ? `${falta === 1 ? "falta" : "faltam"} ${falta}` : "já dá para marcar o dia"}`;
 }
 
 /** Em que rota o pedido entrou, para o aviso da equipe. Vazio se for retirada ou já saiu da fila. */

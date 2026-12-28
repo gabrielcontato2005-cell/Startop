@@ -9,6 +9,9 @@ describe("rota da semana", () => {
       expect(semDataNoPedido({ cidade })).toBe(true);
     }
     for (const cidade of ["Itaguaí", "Mangaratiba", "Barracão", null]) expect(naRotaDaSemana({ cidade })).toBe(false);
+    // Paracambi também pede sem data, mas não é da rota de Angra
+    expect([semDataNoPedido({ cidade: "Paracambi" }), naRotaDaSemana({ cidade: "Paracambi" })]).toEqual([true, false]);
+    for (const cidade of ["Itaguaí", "Mangaratiba", "Seropédica", null]) expect(semDataNoPedido({ cidade })).toBe(false);
     expect(rotaDaSemanaAberta("2027-01-03")).toBe(true);
     expect(rotaDaSemanaAberta("2027-01-04")).toBe(false);
   });

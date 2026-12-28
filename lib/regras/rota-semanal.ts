@@ -1,3 +1,4 @@
+import { regiaoDePreco } from "./preco-regiao";
 import { regiaoDoEndereco, type RegiaoId } from "./regioes";
 
 /**
@@ -10,15 +11,23 @@ export const ROTA_SEMANAL = {
   /** depois de pedir, enquanto a equipe não confirmou */
   depois: "Entregamos por rotas semanais, uma por região. A equipe vai confirmar com você, pelo WhatsApp, o dia da rota da sua região.",
   /** região em que o cliente pede sem data (semDataNoPedido) */
-  semData: "Faça seu pedido agora e garanta seu lugar na próxima rota. Depois do pedido, a equipe combina com você, pelo WhatsApp, o dia da entrega.",
-  semDataDepois: "Seu pedido já está na fila da próxima rota da sua região. A equipe combina com você, pelo WhatsApp, o dia da entrega.",
+  semData: "Faça seu pedido agora: juntamos os pedidos da sua região para montar a rota e entregar o mais rápido possível. A equipe avisa o dia da entrega pelo WhatsApp, com 1 dia de antecedência.",
+  semDataDepois: "Seu pedido já está na próxima rota da sua região. Estamos juntando os pedidos daí para entregar o mais rápido possível, e a equipe avisa o dia pelo WhatsApp, com 1 dia de antecedência.",
 } as const;
 
-/** Regra do dono (27/12/2026): em Angra e Paraty o cliente faz o pedido sem data de entrega; a equipe combina o dia depois. */
+/**
+ * Regra do dono (27/12/2026): nas regiões de rota longa (Angra e Paraty, Paracambi e vizinhas) o cliente faz o pedido sem data de
+ * entrega. A equipe junta os pedidos, monta a rota e combina o dia depois.
+ */
 export function semDataNoPedido(e: { cidade?: string | null; bairro?: string | null }): boolean {
-  const regiao = regiaoDoEndereco(e);
-  return regiao === "angra" || regiao === "paraty";
+  return regiaoDePreco(e) != null;
 }
+
+/**
+ * Regra do dono (27/12/2026): a rota só sai quando os pedidos da região somam esta quantidade de caixas, de 1 cliente ou de vários.
+ * Não é pedido mínimo do cliente. Ele só definiu o número de Angra (Paraty vai na mesma rota); região nova entra aqui.
+ */
+export const MINIMOS_DE_ROTA: { regioes: RegiaoId[]; lugar: string; caixas: number }[] = [{ regioes: ["angra", "paraty"], lugar: "Angra e Paraty", caixas: 100 }];
 
 /**
  * Rota que a equipe está montando nesta semana (pedido do dono, 27/12/2026). Passado o último dia, o robô e o botão de aviso

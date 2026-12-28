@@ -96,7 +96,7 @@ export async function enviarPedidoCatalogo(entrada: EntradaPedidoCatalogo): Prom
     });
     revalidatePath("/pedidos");
     revalidatePath("/");
-    after(() => avisarPedidoNovo(r, d.loja));
+    after(() => avisarPedidoNovo(r, d));
     return { ok: true, codigo: r.codigo, numero: r.numero, mensagem };
   } catch (e) {
     if (e instanceof PrecoDaRegiaoNaoVisto) return { ok: false, erro: e.message, preco_regiao: e.regiao };
