@@ -5,6 +5,7 @@ import { STATUS } from "@/lib/dados";
 import { consultar, consultarUm } from "@/lib/db";
 import { formatarReais } from "@/lib/regras/dinheiro";
 import { formatarData } from "@/lib/regras/horario";
+import { REGIOES_DE_PRECO, TABELAS_DE_PRECO } from "@/lib/regras/preco-regiao";
 import { linkWhatsapp } from "@/lib/regras/telefone";
 import { lerPeriodo } from "@/lib/relatorios";
 import { exigirEquipe } from "@/lib/sessao";
@@ -67,23 +68,30 @@ export default async function CatalogoClientes({ searchParams }: PageProps<"/cat
             Abrir o catálogo como o cliente vê
           </a>
         </div>
-        <div className="mt-4 border-t border-white/10 pt-4">
-          <b className="block text-sm">📍 Só para Angra e Paraty</b>
-          <p className="mb-2 mt-1 text-sm text-white/70">O cliente preenche CEP, quem recebe e telefone, e já vê o preço da região quando fica a mais de 74 km.</p>
-          <div className="mb-3 break-all rounded-xl bg-black/30 px-3 py-2.5 font-mono text-sm text-amarelo">{link}/angra</div>
-          <div className="grid grid-cols-2 gap-2">
-            <Copiar texto={`${link}/angra`} />
-            <a href="/pedir/angra" target="_blank" className="flex min-h-12 items-center justify-center rounded-xl bg-white/5 px-3 text-sm font-semibold text-white/80 ring-1 ring-white/10">
-              Abrir como cliente
-            </a>
-            <a href="/catalogo/tabela-acai-angra-paraty.png" target="_blank" className="flex min-h-11 items-center justify-center rounded-xl bg-white/5 px-3 text-sm font-semibold text-white/80 ring-1 ring-white/10">
-              Foto do açaí
-            </a>
-            <a href="/catalogo/tabela-sorvetes-angra-paraty.png" target="_blank" className="flex min-h-11 items-center justify-center rounded-xl bg-white/5 px-3 text-sm font-semibold text-white/80 ring-1 ring-white/10">
-              Foto do sorvete
-            </a>
-          </div>
-        </div>
+        {REGIOES_DE_PRECO.map((id) => {
+          const t = TABELAS_DE_PRECO[id];
+          return (
+            <div key={id} className="mt-4 border-t border-white/10 pt-4">
+              <b className="block text-sm">📍 Só para {t.nome}</b>
+              <p className="mb-2 mt-1 text-sm text-white/70">
+                O cliente preenche CEP, quem recebe e telefone, e já vê o preço da região{t.acima_de_km ? ` quando fica a mais de ${t.acima_de_km} km` : ""}.
+              </p>
+              <div className="mb-3 break-all rounded-xl bg-black/30 px-3 py-2.5 font-mono text-sm text-amarelo">{link.replace(/\/pedir$/, t.pagina)}</div>
+              <div className="grid grid-cols-2 gap-2">
+                <Copiar texto={link.replace(/\/pedir$/, t.pagina)} />
+                <a href={t.pagina} target="_blank" className="flex min-h-12 items-center justify-center rounded-xl bg-white/5 px-3 text-sm font-semibold text-white/80 ring-1 ring-white/10">
+                  Abrir como cliente
+                </a>
+                <a href={t.artes.acai} target="_blank" className="flex min-h-11 items-center justify-center rounded-xl bg-white/5 px-3 text-sm font-semibold text-white/80 ring-1 ring-white/10">
+                  Foto do açaí
+                </a>
+                <a href={t.artes.sorvete} target="_blank" className="flex min-h-11 items-center justify-center rounded-xl bg-white/5 px-3 text-sm font-semibold text-white/80 ring-1 ring-white/10">
+                  Foto do sorvete
+                </a>
+              </div>
+            </div>
+          );
+        })}
         <p className="mt-3 text-xs text-white/45">
           Nos anúncios, use o link com <span className="font-mono">?utm_source=facebook&utm_medium=paid&utm_campaign=NOME</span>: o pedido de cliente
           novo entra marcado como tráfego e aparece na Sala de tráfego.

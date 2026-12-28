@@ -4,5 +4,5 @@ import TelaCatalogo from "../tela-catalogo";
 export const dynamic = "force-dynamic";
 
 export default function PedirAngra() {
-  return <TelaCatalogo abaRegiao />;
+  return <TelaCatalogo abaRegiao="angra_paraty" />;
 }

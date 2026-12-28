@@ -12,7 +12,7 @@ import { calcularDescontos, type RegraDesconto } from "@/lib/regras/pedido";
 import CalculadoraLucro from "./calculadora-lucro";
 import Carrossel from "./carrossel";
 import { CHEFE_DE_ROTAS, HORARIO_EQUIPE, RESPONSAVEL_VENDAS } from "@/lib/contatos-equipe";
-import { ehAngraOuParaty, PRECO_ANGRA_PARATY, precoAngraParaty } from "@/lib/regras/preco-regiao";
+import { aplicarTabela, REGIOES_DE_PRECO, regiaoDePreco, TABELAS_DE_PRECO, type RegiaoDePreco } from "@/lib/regras/preco-regiao";
 import { ROTA_SEMANAL, semDataNoPedido } from "@/lib/regras/rota-semanal";
 import { descontoPrimeiroPedido, PRIMEIRO_PEDIDO } from "@/lib/regras/primeiro-pedido";
 import { linkWhatsapp } from "@/lib/regras/telefone";
@@ -45,8 +45,8 @@ type Props = {
   enderecoLoja: string;
   /** cliente corrigindo um pedido que ainda não foi confirmado (veio do link de acompanhamento) */
   editando?: Edicao | null;
-  /** aba de Angra e Paraty (/pedir/angra): o cadastro vem antes do catálogo, para mostrar o preço certo do endereço */
-  abaRegiao?: boolean;
+  /** aba de uma região com tabela própria (/pedir/angra, /pedir/paracambi): o cadastro vem antes do catálogo, para mostrar o preço certo do endereço */
+  abaRegiao?: RegiaoDePreco | null;
 };
 
 export type Edicao = {
@@ -59,8 +59,8 @@ export type Edicao = {
   data: string;
   /** endereço em região que pede sem data: a equipe combina o dia */
   sem_data?: boolean;
-  /** o pedido paga a tabela de Angra e Paraty na entrega */
-  preco_regiao?: boolean;
+  /** tabela da região que o pedido paga na entrega */
+  preco_regiao?: RegiaoDePreco | null;
   /** distância do cadastro (servidor) */
   distancia_km?: number | null;
   /** taxa que o servidor vai cobrar na alteração (pela distância do cadastro); null = a definir */
@@ -144,7 +144,7 @@ type PedidoSalvo = { codigo: string; numero: number; em: number };
 const campo =
   "min-h-12 w-full rounded-xl border border-white/15 bg-white/[0.06] px-3.5 text-base text-white placeholder:text-white/35 outline-none focus:border-amarelo/70 focus:ring-2 focus:ring-amarelo/25";
 
-export default function Catalogo({ itens: itensNormais, regras: regrasNormais, cartaoPct, hoje, whatsapp, horario, enderecoLoja, editando = null, abaRegiao = false }: Props) {
+export default function Catalogo({ itens: itensNormais, regras: regrasNormais, cartaoPct, hoje, whatsapp, horario, enderecoLoja, editando = null, abaRegiao = null }: Props) {
   const [tela, setTela] = useState<"cadastro" | "catalogo" | "dados" | "pronto">(abaRegiao && !editando ? "cadastro" : "catalogo");
   const [aba, setAba] = useState<(typeof ABAS)[number]["id"]>("acai");
   // açaí vem em caixa de 10 L e de 5 L: mostra um tamanho por vez para não misturar
@@ -173,12 +173,12 @@ export default function Catalogo({ itens: itensNormais, regras: regrasNormais, c
   const [aberto, setAberto] = useState<ItemCatalogo | null>(null);
   const [enviando, iniciar] = useTransition();
   const [frete, setFrete] = useState<ResultadoEntrega | "calculando">(null);
-  // o endereço paga a tabela de Angra e Paraty? Quem decide é o servidor (e confere de novo ao gravar)
-  const [enderecoNaRegiao, setEnderecoNaRegiao] = useState(false);
-  const precoRegiao = tipo === "entrega" && (editando ? Boolean(editando.preco_regiao) : enderecoNaRegiao);
+  // tabela da região que o endereço paga: quem decide é o servidor (e confere de novo ao gravar)
+  const [tabelaDoEndereco, setTabelaDoEndereco] = useState<RegiaoDePreco | null>(null);
+  const precoRegiao = tipo === "entrega" ? (editando ? (editando.preco_regiao ?? null) : tabelaDoEndereco) : null;
   const { itens, regras } = useMemo(() => {
     if (!precoRegiao) return { itens: itensNormais, regras: regrasNormais };
-    const r = precoAngraParaty(itensNormais);
+    const r = aplicarTabela(precoRegiao, itensNormais);
     return { itens: r.produtos, regras: r.regras };
   }, [precoRegiao, itensNormais, regrasNormais]);
   // desconto do 1º pedido: o servidor diz se este WhatsApp/endereço ainda não pediu (e confere de novo ao gravar)
@@ -212,8 +212,8 @@ export default function Catalogo({ itens: itensNormais, regras: regrasNormais, c
 
   // distância e taxa pela rua assim que o endereço está preenchido (espera a pessoa parar de digitar)
   const { cep, logradouro, numero, bairro, cidade, uf, whatsapp: zap } = dados;
-  // cliente de Angra ou Paraty já vê o preço dele nos sabores, sem esperar a tela final
-  const calcularAgora = tela === "dados" || (tela === "catalogo" && ehAngraOuParaty({ cidade, bairro }));
+  // cliente de região com tabela própria já vê o preço dele nos sabores, sem esperar a tela final
+  const calcularAgora = tela === "dados" || (tela === "catalogo" && regiaoDePreco({ cidade, bairro }) != null);
   useEffect(() => {
     if (!calcularAgora || tipo !== "entrega" || editando || !logradouro || !bairro) return;
     let valido = true;
@@ -222,7 +222,7 @@ export default function Catalogo({ itens: itensNormais, regras: regrasNormais, c
       const r = await conferirPrecoRegiao({ cep, logradouro, numero, bairro, cidade, uf, whatsapp: zap }).catch(() => null);
       if (!valido) return;
       setFrete(r?.entrega ?? null);
-      if (r) setEnderecoNaRegiao(r.preco_regiao);
+      if (r) setTabelaDoEndereco(r.preco_regiao);
     }, 900);
     return () => {
       valido = false;
@@ -232,6 +232,8 @@ export default function Catalogo({ itens: itensNormais, regras: regrasNormais, c
 
   // Angra: o cliente pede sem escolher data (o servidor confere de novo ao gravar)
   const semData = tipo === "entrega" && (editando ? Boolean(editando.sem_data) : semDataNoPedido({ cidade, bairro }));
+  // região com tabela própria: o entregador liga para quem vai receber
+  const dizQuemRecebe = tipo === "entrega" && !editando && regiaoDePreco({ cidade, bairro }) != null;
 
   useEffect(() => {
     if (tela !== "dados" || tipo !== "entrega") return;
@@ -313,7 +315,7 @@ export default function Catalogo({ itens: itensNormais, regras: regrasNormais, c
     }
   }
 
-  /** Aba de Angra e Paraty: confere o endereço e só então abre o catálogo, já com o preço certo. */
+  /** Aba da região: confere o endereço e só então abre o catálogo, já com o preço certo. */
   function entrarNoCatalogo(e: React.FormEvent) {
     e.preventDefault();
     setErro(null);
@@ -328,7 +330,7 @@ export default function Catalogo({ itens: itensNormais, regras: regrasNormais, c
         return;
       }
       setFrete(r.entrega);
-      setEnderecoNaRegiao(r.preco_regiao);
+      setTabelaDoEndereco(r.preco_regiao);
       try {
         localStorage.setItem(CHAVE_DADOS, JSON.stringify(dados));
       } catch {}
@@ -369,7 +371,7 @@ export default function Catalogo({ itens: itensNormais, regras: regrasNormais, c
         armadilha,
       });
       if (!r.ok) {
-        if (r.preco_regiao) setEnderecoNaRegiao(true);
+        if (r.preco_regiao) setTabelaDoEndereco(r.preco_regiao);
         setErro(r.erro);
         return;
       }
@@ -387,6 +389,7 @@ export default function Catalogo({ itens: itensNormais, regras: regrasNormais, c
     });
   }
 
+  const regiaoNaTela = precoRegiao ?? abaRegiao;
   const cabecalho = (
     <header className="sticky top-0 z-20 border-b border-white/10 bg-[#2a0725]/85 pt-[env(safe-area-inset-top)] backdrop-blur">
       <div className="mx-auto flex max-w-2xl items-center gap-3 px-4 py-3">
@@ -399,7 +402,7 @@ export default function Catalogo({ itens: itensNormais, regras: regrasNormais, c
         <img src="/atacado/logo-startop.png" alt="StarTop" className="h-9 w-auto" />
         <div className="min-w-0 flex-1 leading-tight">
           <div className="truncate text-sm font-extrabold">Catálogo</div>
-          <div className="truncate text-xs text-white/55">{editando ? `Alterando o pedido nº ${editando.numero}` : abaRegiao || precoRegiao ? "Angra dos Reis e Paraty" : "Rotas semanais"}</div>
+          <div className="truncate text-xs text-white/55">{editando ? `Alterando o pedido nº ${editando.numero}` : regiaoNaTela ? TABELAS_DE_PRECO[regiaoNaTela].nome : "Rotas semanais"}</div>
         </div>
         <a href={linkWhatsapp(whatsapp, "Olá! Vim pelo catálogo e tenho uma dúvida.")} target="_blank" rel="noreferrer" className="rounded-full bg-emerald-500/15 px-3 py-1.5 text-xs font-bold text-emerald-300 ring-1 ring-emerald-400/30">
           WhatsApp
@@ -458,12 +461,12 @@ export default function Catalogo({ itens: itensNormais, regras: regrasNormais, c
     );
   }
 
-  if (tela === "cadastro") {
+  if (tela === "cadastro" && abaRegiao) {
     return (
       <div>
         {cabecalho}
         <form onSubmit={entrarNoCatalogo} className="mx-auto max-w-2xl px-4 pb-16 pt-5">
-          <h1 className="text-2xl font-extrabold">📍 Catálogo de Angra e Paraty</h1>
+          <h1 className="text-2xl font-extrabold">📍 Catálogo de {TABELAS_DE_PRECO[abaRegiao].nome}</h1>
           <p className="mb-5 mt-1 text-sm text-white/65">Preencha seus dados uma vez para ver os preços da sua região e fazer o pedido.</p>
 
           <h2 className="mb-2 text-sm font-bold text-white/80">Onde vamos entregar?</h2>
@@ -492,7 +495,7 @@ export default function Catalogo({ itens: itensNormais, regras: regrasNormais, c
           <button disabled={enviando} className="flex min-h-14 w-full items-center justify-center rounded-2xl bg-gradient-to-br from-amarelo to-laranja text-lg font-extrabold text-roxo-escuro shadow-lg shadow-amarelo/20 disabled:opacity-60">
             {enviando ? "Conferindo o endereço…" : "Ver catálogo e preços"}
           </button>
-          <a href="/pedir" className="mt-4 block text-center text-sm font-semibold text-white/60">Não sou de Angra nem de Paraty</a>
+          <a href="/pedir" className="mt-4 block text-center text-sm font-semibold text-white/60">Sou de outra região</a>
         </form>
       </div>
     );
@@ -530,8 +533,8 @@ export default function Catalogo({ itens: itensNormais, regras: regrasNormais, c
           <div className={editando ? "hidden" : "mb-5 grid gap-3"}>
             <input className={campo} type="tel" inputMode="tel" autoComplete="tel" placeholder="WhatsApp com DDD *" required value={dados.whatsapp} onChange={(e) => setDados((d) => ({ ...d, whatsapp: mascaraWhatsapp(e.target.value) }))} />
             <input className={campo} placeholder="Nome da loja *" required value={dados.loja} onChange={muda("loja")} autoComplete="organization" />
-            <input className={campo} placeholder={semData ? "Nome de quem vai receber *" : "Seu nome"} required={semData} value={dados.responsavel} onChange={muda("responsavel")} autoComplete="name" />
-            {semData && <p className="text-xs font-semibold text-amber-100">📞 Confira o telefone: o entregador vai entrar em contato por esse número.</p>}
+            <input className={campo} placeholder={dizQuemRecebe ? "Nome de quem vai receber *" : "Seu nome"} required={dizQuemRecebe} value={dados.responsavel} onChange={muda("responsavel")} autoComplete="name" />
+            {dizQuemRecebe && <p className="text-xs font-semibold text-amber-100">📞 Confira o telefone: o entregador vai entrar em contato por esse número.</p>}
             <input className="hidden" tabIndex={-1} autoComplete="off" value={armadilha} onChange={(e) => setArmadilha(e.target.value)} aria-hidden />
           </div>
 
@@ -709,7 +712,7 @@ export default function Catalogo({ itens: itensNormais, regras: regrasNormais, c
 
           {precoRegiao && !editando && (
             <p className="mt-3 rounded-xl bg-white/[0.05] p-3 text-xs text-white/70 ring-1 ring-white/10">
-              📍 Preços da tabela de Angra e Paraty, para entregas acima de {PRECO_ANGRA_PARATY.acima_de_km} km.
+              📍 Preços da tabela de {TABELAS_DE_PRECO[precoRegiao].nome}{TABELAS_DE_PRECO[precoRegiao].acima_de_km ? `, para entregas acima de ${TABELAS_DE_PRECO[precoRegiao].acima_de_km} km` : ""}.
             </p>
           )}
 
@@ -771,11 +774,11 @@ export default function Catalogo({ itens: itensNormais, regras: regrasNormais, c
           </div>
         </div>
 
-        {/* região: quem é de Angra ou Paraty entra pelo cadastro e vê a tabela dele */}
+        {/* região: quem é de lugar com tabela própria entra pelo cadastro e vê os preços dele */}
         {!editando && (abaRegiao || precoRegiao ? (
           <div className="mt-3 flex items-center justify-between gap-3 rounded-2xl bg-amarelo/10 p-3 text-sm ring-1 ring-amarelo/30">
             <span className="min-w-0">
-              <b className="block text-amarelo">📍 {precoRegiao ? "Preços de Angra e Paraty" : "Preço normal da tabela"}</b>
+              <b className="block text-amarelo">📍 {precoRegiao ? `Preços de ${TABELAS_DE_PRECO[precoRegiao].nome}` : "Preço normal da tabela"}</b>
               <span className="block text-xs text-white/70">
                 {tipo === "retirada" ? "Retirada na loja, para quem é de " : "Entrega em "}{[dados.bairro, dados.cidade].filter(Boolean).join(", ")}
                 {frete && frete !== "calculando" ? ` · ${String(frete.km).replace(".", ",")} km` : precoRegiao ? "" : " · a equipe confere a distância"}
@@ -786,13 +789,17 @@ export default function Catalogo({ itens: itensNormais, regras: regrasNormais, c
             </button>
           </div>
         ) : (
-          <a href="/pedir/angra" className="mt-3 flex items-center justify-between gap-3 rounded-2xl bg-white/[0.06] p-3 text-sm ring-1 ring-amarelo/40">
-            <span>
-              <b className="block">📍 É de Angra ou Paraty?</b>
-              <span className="block text-xs text-white/65">Entre por aqui para ver os preços da sua região</span>
-            </span>
-            <span className="text-xl text-amarelo">›</span>
-          </a>
+          <div className="mt-3 grid gap-2">
+            {REGIOES_DE_PRECO.map((r) => (
+              <a key={r} href={TABELAS_DE_PRECO[r].pagina} className="flex items-center justify-between gap-3 rounded-2xl bg-white/[0.06] p-3 text-sm ring-1 ring-amarelo/40">
+                <span>
+                  <b className="block">📍 {TABELAS_DE_PRECO[r].pergunta}</b>
+                  <span className="block text-xs text-white/65">Entre por aqui para ver os preços da sua região</span>
+                </span>
+                <span className="text-xl text-amarelo">›</span>
+              </a>
+            ))}
+          </div>
         ))}
 
         {/* vitrine que passa sozinha */}

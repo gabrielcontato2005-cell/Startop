@@ -5,19 +5,19 @@ import { configAtacado } from "@/lib/leads-config";
 import { ehCodigo, fotoDaCaixa } from "@/lib/regras/catalogo";
 import { pedidoMinimo, taxaAbaixoDoMinimo, taxaEntregaSugerida } from "@/lib/regras/entrega";
 import { hojeSP } from "@/lib/regras/horario";
-import { PRECO_ANGRA_PARATY, pagaPrecoDaRegiao } from "@/lib/regras/preco-regiao";
+import { tabelaDoPedido, type RegiaoDePreco } from "@/lib/regras/preco-regiao";
 import { semDataNoPedido } from "@/lib/regras/rota-semanal";
 import Catalogo, { type Edicao, type ItemCatalogo } from "./catalogo";
 
-// Tela do catálogo público (/pedir e /pedir/angra): o cliente escolhe os sabores e faz o pedido, que entra no sistema como "novo".
+// Tela do catálogo público (/pedir, /pedir/angra e /pedir/paracambi): o cliente escolhe os sabores e faz o pedido, que entra no sistema como "novo".
 // Não exige login (ver proxy.ts) e só mostra nome e preço de venda: custo e estoque ficam no servidor.
 /** /pedir?editar=<código>: o cliente corrige o pedido enquanto a equipe ainda não confirmou. */
 async function lerEdicao(codigo: string | undefined): Promise<Edicao | null> {
   if (!codigo || !ehCodigo(codigo)) return null;
-  const p = await consultarUm<{ id: string; numero: number; status: string; loja: string; tipo: Edicao["tipo"]; pagamento: Edicao["pagamento"]; data: string; distancia_km: number | null; bairro: string | null; cidade: string | null; depois_da_regra: boolean }>(
-    `select p.id, p.numero, p.status, c.nome_loja as loja, p.tipo, p.forma_pagamento as pagamento, p.data_agendada::text as data, c.distancia_km::float8 as distancia_km, c.bairro, c.cidade, p.criado_em >= $2::timestamptz as depois_da_regra
+  const p = await consultarUm<{ id: string; numero: number; status: string; loja: string; tipo: Edicao["tipo"]; pagamento: Edicao["pagamento"]; data: string; distancia_km: number | null; bairro: string | null; cidade: string | null; criado_em: Date }>(
+    `select p.id, p.numero, p.status, c.nome_loja as loja, p.tipo, p.forma_pagamento as pagamento, p.data_agendada::text as data, c.distancia_km::float8 as distancia_km, c.bairro, c.cidade, p.criado_em
        from pedidos p join clientes c on c.id = p.cliente_id where p.codigo_acompanhamento = $1 and p.canal = 'catalogo'`,
-    [codigo, PRECO_ANGRA_PARATY.desde],
+    [codigo],
   );
   if (!p) return null;
   if (p.status !== "novo") redirect(`/pedir/p/${codigo}`);
@@ -30,13 +30,13 @@ async function lerEdicao(codigo: string | undefined): Promise<Edicao | null> {
     pagamento: p.pagamento,
     data: p.data,
     sem_data: semDataNoPedido(p),
-    preco_regiao: p.depois_da_regra && pagaPrecoDaRegiao(p, p.distancia_km),
+    preco_regiao: tabelaDoPedido(p, p.criado_em),
     distancia_km: p.distancia_km == null ? null : Number(p.distancia_km),
     itens: Object.fromEntries(itens.map((i) => [i.produto_id, Number(i.quantidade)])),
   };
 }
 
-export default async function TelaCatalogo({ editar, abaRegiao = false }: { editar?: string | string[]; abaRegiao?: boolean }) {
+export default async function TelaCatalogo({ editar, abaRegiao = null }: { editar?: string | string[]; abaRegiao?: RegiaoDePreco | null }) {
   const [catalogo, regras, cfg, editando] = await Promise.all([
     lerCatalogo(true),
     lerRegras(),

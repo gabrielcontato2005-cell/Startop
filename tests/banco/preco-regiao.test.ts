@@ -2,7 +2,7 @@ import type pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { proximoDiaComEntrega } from "@/lib/regras/funcionamento";
 import { hojeSP, somarDias } from "@/lib/regras/horario";
-import { NOTA_PRECO_REGIAO } from "@/lib/regras/preco-regiao";
+import { TABELAS_DE_PRECO } from "@/lib/regras/preco-regiao";
 import { URL, conectar, criarUsuario, zerar } from "./ajuda";
 
 const mapa = vi.hoisted(() => ({ km: 85 as number | null, usuario: "" }));
@@ -53,10 +53,10 @@ describe.skipIf(!URL)("preço de Angra e Paraty nos pedidos", () => {
   const idade = (quando: string) => c.query(`update pedidos set criado_em = $1`, [quando]);
 
   it("cobra R$ 90 com R$ 4 a menos em 10 caixas, e avisa a equipe quem recebe", async () => {
-    expect(await pedir({ preco_regiao: true })).toMatchObject({ ok: true });
+    expect(await pedir({ preco_regiao: "angra_paraty" })).toMatchObject({ ok: true });
     const p = await ler();
     expect(p).toMatchObject({ subtotal: 90000, desconto_caixas: 4000 });
-    expect(p.observacoes).toContain(NOTA_PRECO_REGIAO);
+    expect(p.observacoes).toContain(TABELAS_DE_PRECO.angra_paraty.nota);
     expect(p.observacoes).toContain("Quem vai receber: Ana · ");
   });
 
@@ -79,7 +79,7 @@ describe.skipIf(!URL)("preço de Angra e Paraty nos pedidos", () => {
   });
 
   it("se a tela mostrava o preço normal, não grava: pede para conferir o total novo", async () => {
-    expect(await pedir({ preco_regiao: false })).toMatchObject({ ok: false, preco_regiao: true });
+    for (const preco_regiao of [null, false, "paracambi" as const]) expect(await pedir({ preco_regiao })).toMatchObject({ ok: false, preco_regiao: "angra_paraty" });
     expect(await ler()).toBeUndefined();
   });
 
@@ -91,7 +91,7 @@ describe.skipIf(!URL)("preço de Angra e Paraty nos pedidos", () => {
     expect(await alterar()).toMatchObject({ ok: true });
     const p = await ler();
     expect(p).toMatchObject({ subtotal: 99000, desconto_caixas: 4400 });
-    expect(p.observacoes.split(NOTA_PRECO_REGIAO)).toHaveLength(2);
+    expect(p.observacoes.split(TABELAS_DE_PRECO.angra_paraty.nota)).toHaveLength(2);
     await idade("2026-12-26T12:00:00Z");
     expect(await alterar()).toMatchObject({ ok: true });
     expect(await ler()).toMatchObject({ subtotal: 77000, desconto_caixas: 0 });
@@ -112,16 +112,43 @@ describe.skipIf(!URL)("preço de Angra e Paraty nos pedidos", () => {
     expect((await ler()).subtotal).toBe(70000);
   });
 
+  it("Paracambi: R$ 84 com R$ 2 a menos em 10 caixas, com dia escolhido; alterar mantém a tabela", async () => {
+    mapa.km = null; // não depende do mapa
+    const paracambi = { cidade: "Paracambi", bairro: "Guarajuba" };
+    expect(await pedir({ ...paracambi, preco_regiao: null })).toMatchObject({ ok: false, preco_regiao: "paracambi" });
+    expect(await pedir({ ...paracambi, preco_regiao: "paracambi" })).toMatchObject({ ok: true });
+    const p = await ler();
+    expect(p).toMatchObject({ subtotal: 84000, desconto_caixas: 2000 });
+    expect(p.observacoes).toContain(TABELAS_DE_PRECO.paracambi.nota);
+    expect(p.observacoes).toContain("Quem vai receber: Ana · ");
+    expect(p.observacoes).not.toContain("Dia a combinar");
+    await idade("2027-01-05T12:00:00Z");
+    expect(await acoes.alterarPedidoCatalogo({ codigo: p.codigo, tipo: "entrega", forma_pagamento: "pix", data: dia, itens: [{ produto_id: acai, quantidade: 10 }] })).toMatchObject({ ok: true });
+    const depois = await ler();
+    expect(depois).toMatchObject({ subtotal: 98000, desconto_caixas: 2000 });
+    expect(depois.observacoes.split(TABELAS_DE_PRECO.paracambi.nota)).toHaveLength(2);
+  });
+
+  it("robô usa a tabela de Paracambi pela cidade ou pelo cadastro, e a normal em Seropédica", async () => {
+    mapa.km = null;
+    const dito = (cidade: string) => tabelaDoCliente(ZAP, { cidade, bairro: "", cep: "" });
+    expect(await dito("Paracambi")).toBe("paracambi");
+    expect(await dito("Japeri")).toBe("paracambi");
+    expect(await dito("Seropédica")).toBe("normal");
+    await c.query(`insert into clientes (nome_loja, whatsapp, cidade) values ('L', $1, 'Paracambi')`, [ZAP]);
+    expect(await dito("")).toBe("paracambi");
+  });
+
   it("robô escolhe a tabela pelo cadastro, depois pelo que o cliente disse", async () => {
     const dito = (cidade: string, bairro = "", cep = "") => tabelaDoCliente(ZAP, { cidade, bairro, cep });
     expect(await dito("")).toBe("normal");
     expect(await dito("Mangaratiba", "Muriqui")).toBe("normal");
-    expect(await dito("Paraty")).toBe("regiao");
+    expect(await dito("Paraty")).toBe("angra_paraty");
     expect(await dito("Angra dos Reis")).toBe("falta_endereco");
-    expect(await dito("Angra dos Reis", "Frade")).toBe("regiao");
+    expect(await dito("Angra dos Reis", "Frade")).toBe("angra_paraty");
     mapa.km = 66;
     expect(await dito("Angra dos Reis", "Jacuecanga")).toBe("normal");
     await c.query(`insert into clientes (nome_loja, whatsapp, cidade, distancia_km) values ('L', $1, 'Angra dos Reis', 85.4)`, [ZAP]);
-    expect(await dito("Angra dos Reis")).toBe("regiao");
+    expect(await dito("Angra dos Reis")).toBe("angra_paraty");
   });
 });
