@@ -374,23 +374,26 @@ export default async function Rotas({ searchParams }: PageProps<"/rotas">) {
         ativo={tipo}
       />
 
-      {juntando.map((r) => (
-        <div key={r.lugar} className="mb-4 rounded-2xl bg-white/[0.04] p-4 ring-1 ring-white/10">
-          <div className="flex items-baseline justify-between gap-3">
-            <b>📦 Juntando para {r.lugar}</b>
-            <span className="whitespace-nowrap font-bold tabular-nums text-amarelo">
-              {r.caixas} de {r.minimo} caixas
-            </span>
-          </div>
-          <div className="mt-2 h-2 overflow-hidden rounded-full bg-black/40">
-            <div className="h-full rounded-full bg-amarelo" style={{ width: `${Math.min(100, (r.caixas / r.minimo) * 100)}%` }} />
-          </div>
-          <p className="mt-2 text-sm text-white/65">
-            {r.caixas >= r.minimo ? "Já bateu a quantidade: dá para marcar o dia da rota." : `Faltam ${r.minimo - r.caixas} para a rota sair.`} {r.pedidos} {r.pedidos === 1 ? "pedido" : "pedidos"} até agora, sem contar os
-            confirmados com dia que já passou.
-          </p>
+      <details open className="mb-4 rounded-2xl bg-white/[0.04] p-4 ring-1 ring-white/10">
+        <summary className="cursor-pointer font-bold">📦 Juntando caixas para a rota sair</summary>
+        <div className="mt-3 space-y-3 text-sm">
+          {juntando.map((r) => (
+            <div key={r.lugar}>
+              <div className="flex justify-between gap-3">
+                <span className="font-semibold">{r.nome}</span>
+                <span className={`whitespace-nowrap tabular-nums ${r.caixas >= r.minimo ? "font-bold text-emerald-300" : "text-white/70"}`}>
+                  {r.caixas >= r.minimo ? "✅ Já dá para entregar · " : ""}
+                  {r.caixas} de {r.minimo}
+                </span>
+              </div>
+              <div className="mt-1 h-2 overflow-hidden rounded-full bg-black/40">
+                <div className={`h-full rounded-full ${r.caixas >= r.minimo ? "bg-emerald-400" : "bg-amarelo"}`} style={{ width: `${Math.min(100, (r.caixas / r.minimo) * 100)}%` }} />
+              </div>
+            </div>
+          ))}
+          <p className="text-xs text-white/50">Não entram os pedidos confirmados com dia que já passou: dê baixa ou remarque.</p>
         </div>
-      ))}
+      </details>
 
       {diasMontados.length > 0 && (
         <details open className="mb-4 rounded-2xl bg-white/[0.04] p-4 ring-1 ring-white/10">

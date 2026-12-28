@@ -13,7 +13,7 @@ import { hojeSP, somarDias } from "@/lib/regras/horario";
 import { avisarEquipe } from "@/lib/push";
 import { NOTA_DIA_A_COMBINAR, semDataNoPedido } from "@/lib/regras/rota-semanal";
 import { avisarPedidoNovo, criarPedidoCatalogo, dataExiste, ErroDoCliente, lojaDe, notaPrimeiroPedido, PrecoDaRegiaoNaoVisto, semEntrega, temDireitoPrimeiroPedido } from "@/lib/pedido-catalogo";
-import { rotaDoPedido } from "@/lib/rotas-regiao";
+import { resumoJuntando, rotaDoPedido, vigiarRotas } from "@/lib/rotas-regiao";
 import { distanciaAteCliente } from "@/lib/rota";
 import { foraDoRaio, pedidoMinimo, taxaAbaixoDoMinimo, taxaEntregaSugerida } from "@/lib/regras/entrega";
 import { lerOrigem } from "@/lib/regras/lead";
@@ -75,6 +75,7 @@ export async function enviarPedidoCatalogo(entrada: EntradaPedidoCatalogo): Prom
   }
 
   try {
+    const conferirRotas = await vigiarRotas();
     // confere antes de tudo e grava (preço, taxa, 1º pedido e dia ficam em lib/pedido-catalogo)
     const r = await criarPedidoCatalogo(d, {
       origem: lerOrigem(d.busca),
@@ -96,7 +97,10 @@ export async function enviarPedidoCatalogo(entrada: EntradaPedidoCatalogo): Prom
     });
     revalidatePath("/pedidos");
     revalidatePath("/");
-    after(() => avisarPedidoNovo(r, d));
+    after(async () => {
+      await avisarPedidoNovo(r, d);
+      await conferirRotas();
+    });
     return { ok: true, codigo: r.codigo, numero: r.numero, mensagem };
   } catch (e) {
     if (e instanceof PrecoDaRegiaoNaoVisto) return { ok: false, erro: e.message, preco_regiao: e.regiao };
@@ -138,6 +142,7 @@ export async function alterarPedidoCatalogo(entrada: EntradaAlteracao): Promise<
   }
 
   try {
+    const conferirRotas = await vigiarRotas();
     const r = await emTransacao(async (q) => {
       const [p] = await q<{
         id: string; numero: number; status: string; observacoes: string | null; data: string; cliente_id: string;
@@ -230,7 +235,7 @@ export async function alterarPedidoCatalogo(entrada: EntradaAlteracao): Promise<
       };
       await q(`select salvar_pedido($1, $2, $3, false, false, null)`, [p.id, JSON.stringify(pedido), JSON.stringify(calc.itens)]);
       await q(`update pedidos set alterado_pelo_cliente_em = now() where id = $1`, [p.id]);
-      return { id: p.id, numero: Number(p.numero), loja: p.nome_loja, calc, semData };
+      return { id: p.id, numero: Number(p.numero), loja: p.nome_loja, cidade: p.cidade, bairro: p.bairro, calc, semData };
     });
 
     const h = await headers();
@@ -248,8 +253,9 @@ export async function alterarPedidoCatalogo(entrada: EntradaAlteracao): Promise<
     revalidatePath("/pedidos");
     revalidatePath("/");
     after(async () => {
-      const rota = r.semData ? "Dia a combinar com o cliente" : await rotaDoPedido(r.id).catch(() => "");
+      const rota = r.semData ? (await resumoJuntando(r).catch(() => "")) || "Dia a combinar com o cliente" : await rotaDoPedido(r.id).catch(() => "");
       await avisarEquipe(`✏️ Cliente alterou o pedido nº ${r.numero}`, `${r.loja} · confira antes de confirmar${rota ? `\n🚚 ${rota}` : ""}`, `/pedidos/${r.id}`);
+      await conferirRotas();
     });
     return { ok: true, codigo: d.codigo, numero: r.numero, mensagem };
   } catch (e) {

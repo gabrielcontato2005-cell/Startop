@@ -14,7 +14,7 @@ import { descontoPrimeiroPedido, mesmoEndereco, PRIMEIRO_PEDIDO, type Endereco }
 import { NOTA_DIA_A_COMBINAR, semDataNoPedido } from "@/lib/regras/rota-semanal";
 import { normalizarWhatsapp } from "@/lib/regras/telefone";
 import { distanciaAteCliente } from "@/lib/rota";
-import { resumoJuntando, rotaDoPedido, rotaJuntandoDe } from "@/lib/rotas-regiao";
+import { resumoJuntando, rotaDoPedido } from "@/lib/rotas-regiao";
 
 // Pedido "novo" que entra para a equipe confirmar: feito pelo cliente no /pedir ou pelo robô na conversa do WhatsApp.
 // As regras (preço, taxa, mínimo, desconto do 1º pedido, data) são as mesmas nos dois.
@@ -294,8 +294,7 @@ export async function criarPedidoCatalogo(
 /** Apita no celular da equipe que entrou pedido. */
 export async function avisarPedidoNovo(p: PedidoCriado, d: { loja: string; cidade?: string; bairro?: string }, peloRobo = false) {
   const { caixas, total_centavos } = p.resumo;
-  const juntando = p.semData ? await rotaJuntandoDe(d).catch(() => null) : null;
-  const rota = p.semData ? (juntando ? resumoJuntando(juntando) : "Dia a combinar com o cliente") : await rotaDoPedido(p.id).catch(() => "");
+  const rota = p.semData ? (await resumoJuntando(d).catch(() => "")) || "Dia a combinar com o cliente" : await rotaDoPedido(p.id).catch(() => "");
   await avisarEquipe(
     peloRobo ? `🤖 Pedido novo nº ${p.numero} (feito pelo robô)` : `🛎️ Pedido novo nº ${p.numero}`,
     `${d.loja} · ${caixas > 0 ? `${caixas} caixa${caixas === 1 ? "" : "s"} · ` : ""}${formatarReais(total_centavos)}${rota ? `\n🚚 ${rota}` : ""}`,

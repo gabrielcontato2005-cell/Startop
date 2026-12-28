@@ -97,8 +97,8 @@ export default async function ConfigRobo({ searchParams }: PageProps<"/whatsapp/
             <label className="flex items-center gap-3">
               <input type="checkbox" name="degustacao_ligada" defaultChecked={cfg.degustacao_ligada} className="h-5 w-5" />
               <span>
-                <span className="block font-medium">Vendedor oferece degustação</span>
-                <span className="block text-sm text-white/50">Ele só anota o interesse e o endereço. A equipe entra em contato e marca o dia em WhatsApp → Degustações.</span>
+                <span className="block font-medium">Vendedor anota degustação</span>
+                <span className="block text-sm text-white/50">Só quando o cliente pedir para provar: ele não oferece. Anota o interesse e o endereço. A equipe entra em contato e marca o dia em WhatsApp → Degustações.</span>
               </span>
             </label>
             <AreaTexto rotulo="Quando e onde a equipe faz degustação" name="degustacao_regras" rows={3} defaultValue={cfg.degustacao_regras} />

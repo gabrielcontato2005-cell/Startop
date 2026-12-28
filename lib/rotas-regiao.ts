@@ -3,7 +3,7 @@ import { consultar, consultarUm } from "./db";
 import { avisarEquipe } from "./push";
 import { motivoSemEntrega } from "./regras/funcionamento";
 import { formatarData, hojeSP, somarDias } from "./regras/horario";
-import { MINIMOS_DE_ROTA } from "./regras/rota-semanal";
+import { lugarDaRota, MINIMOS_DE_ROTA, type LugarDaRota } from "./regras/rota-semanal";
 import { nomeRegiao, ORDEM_REGIOES, regiaoDoEndereco, type RegiaoId, type RegiaoRota } from "./regras/regioes";
 
 export type ProximaRota = { data: string; paradas: number; caixas: number };
@@ -69,10 +69,10 @@ export function resumoDaRota(r: RotaMontada): string {
   return `${nomeRegiao(r.regiao)}: ${plural(r.paradas, "parada", "paradas")}, ${plural(r.caixas, "caixa", "caixas")}${r.aConfirmar ? ` (${r.aConfirmar} a confirmar)` : ""}`;
 }
 
-export type RotaJuntando = { regioes: RegiaoId[]; lugar: string; minimo: number; caixas: number; pedidos: number };
+export type RotaJuntando = { lugar: LugarDaRota; nome: string; minimo: number; caixas: number; pedidos: number; bairros: string[] };
 
 /**
- * Quanto já juntou para cada rota que depende de quantidade. Conta a entrega ainda não confirmada ("novo", com qualquer dia, porque o
+ * Quanto já juntou em cada lugar que depende de quantidade. Conta a entrega ainda não confirmada ("novo", com qualquer dia, porque o
  * dia é provisório) e a confirmada de hoje em diante. Confirmada com dia passado fica fora: ou já foi entregue e falta a baixa, ou
  * precisa de dia novo.
  */
@@ -83,24 +83,45 @@ export async function rotasJuntando(): Promise<RotaJuntando[]> {
       where p.tipo = 'entrega' and (p.status = 'novo' or (p.status in ('confirmado', 'separado') and p.data_agendada >= $1))`,
     [hojeSP()],
   );
-  const comRegiao = pedidos.map((p) => ({ caixas: p.caixas, regiao: regiaoDoEndereco(p, p.lat != null && p.lng != null ? { lat: p.lat, lng: p.lng } : null) }));
-  return MINIMOS_DE_ROTA.map((m) => {
-    const dela = comRegiao.filter((p) => p.regiao && m.regioes.includes(p.regiao));
-    return { regioes: m.regioes, lugar: m.lugar, minimo: m.caixas, pedidos: dela.length, caixas: dela.reduce((s, p) => s + p.caixas, 0) };
-  });
+  const rotas = (Object.keys(MINIMOS_DE_ROTA) as LugarDaRota[]).map((lugar): RotaJuntando => ({ lugar, nome: MINIMOS_DE_ROTA[lugar].nome, minimo: MINIMOS_DE_ROTA[lugar].caixas, caixas: 0, pedidos: 0, bairros: [] }));
+  for (const p of pedidos) {
+    const lugar = lugarDaRota(p, p.lat != null && p.lng != null ? { lat: p.lat, lng: p.lng } : null);
+    const r = rotas.find((x) => x.lugar === lugar);
+    if (!r) continue;
+    r.caixas += p.caixas;
+    r.pedidos++;
+    if (p.bairro && !r.bairros.includes(p.bairro)) r.bairros.push(p.bairro);
+  }
+  return rotas;
 }
 
-/** Rota em formação do endereço; null = região sem quantidade mínima definida. */
-export async function rotaJuntandoDe(e: { cidade?: string | null; bairro?: string | null }): Promise<RotaJuntando | null> {
-  const regiao = regiaoDoEndereco(e);
-  if (!regiao || !MINIMOS_DE_ROTA.some((m) => m.regioes.includes(regiao))) return null;
-  return (await rotasJuntando()).find((r) => r.regioes.includes(regiao)) ?? null;
-}
-
-/** "Rota de Angra e Paraty: 37 de 100 caixas, faltam 63" */
-export function resumoJuntando(r: RotaJuntando): string {
+/** "Rota de Paraty: 37 de 100 caixas, faltam 63". Vazio onde não há quantidade. Só para a equipe. */
+export async function resumoJuntando(e: { cidade?: string | null; bairro?: string | null }): Promise<string> {
+  const lugar = lugarDaRota(e);
+  const r = lugar && (await rotasJuntando()).find((x) => x.lugar === lugar);
+  if (!r) return "";
   const falta = r.minimo - r.caixas;
-  return `Rota de ${r.lugar}: ${r.caixas} de ${r.minimo} caixas, ${falta > 0 ? `${falta === 1 ? "falta" : "faltam"} ${falta}` : "já dá para marcar o dia"}`;
+  return `Rota de ${r.nome}: ${r.caixas} de ${r.minimo} caixas, ${falta > 0 ? `${falta === 1 ? "falta" : "faltam"} ${falta}` : "já dá para entregar"}`;
+}
+
+/**
+ * Chame antes de gravar um pedido; a função devolvida, chamada depois, avisa a equipe se algum lugar acabou de bater a quantidade.
+ * Só na passagem: pedido a mais em rota que já bateu não apita de novo.
+ */
+export async function vigiarRotas(): Promise<() => Promise<void>> {
+  const antes = await rotasJuntando().catch(() => null);
+  return async () => {
+    if (!antes) return;
+    for (const r of await rotasJuntando().catch(() => [])) {
+      if (r.caixas < r.minimo || antes.find((a) => a.lugar === r.lugar)!.caixas >= r.minimo) continue;
+      await avisarEquipe(
+        `🚚 ${r.nome}: já dá para entregar!`,
+        `Juntou ${plural(r.caixas, "caixa", "caixas")} em ${plural(r.pedidos, "pedido", "pedidos")} (a rota sai com ${r.minimo}). Marque o dia e avise os clientes.${r.bairros.length ? `\n${r.bairros.join(", ")}` : ""}`,
+        "/rotas",
+        `rota-bateu-${r.lugar}`,
+      );
+    }
+  };
 }
 
 /** Em que rota o pedido entrou, para o aviso da equipe. Vazio se for retirada ou já saiu da fila. */

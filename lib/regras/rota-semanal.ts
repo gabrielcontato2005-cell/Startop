@@ -1,5 +1,6 @@
 import { regiaoDePreco } from "./preco-regiao";
 import { regiaoDoEndereco, type RegiaoId } from "./regioes";
+import type { Ponto } from "./rota-dia";
 
 /**
  * Regra do dono (25/12/2026): a entrega sai em rotas semanais por região e o dia da rota
@@ -15,19 +16,38 @@ export const ROTA_SEMANAL = {
   semDataDepois: "Seu pedido já está na próxima rota da sua região. Estamos juntando os pedidos daí para entregar o mais rápido possível, e a equipe avisa o dia pelo WhatsApp, com 1 dia de antecedência.",
 } as const;
 
+export type LugarDaRota = "angra" | "paraty" | "mangaratiba" | "muriqui" | "coroa_grande" | "paracambi";
+
 /**
- * Regra do dono (27/12/2026): nas regiões de rota longa (Angra e Paraty, Paracambi e vizinhas) o cliente faz o pedido sem data de
- * entrega. A equipe junta os pedidos, monta a rota e combina o dia depois.
+ * Regra do dono (27/12/2026): a rota só sai quando os pedidos do lugar somam esta quantidade de caixas, de 1 cliente ou de vários.
+ * É só para a equipe: o cliente nunca fica sabendo do número, que também não é pedido mínimo dele. Itaguaí não tem quantidade.
  */
-export function semDataNoPedido(e: { cidade?: string | null; bairro?: string | null }): boolean {
-  return regiaoDePreco(e) != null;
+export const MINIMOS_DE_ROTA: Record<LugarDaRota, { nome: string; caixas: number }> = {
+  angra: { nome: "Angra dos Reis", caixas: 100 },
+  paraty: { nome: "Paraty", caixas: 100 },
+  mangaratiba: { nome: "Mangaratiba", caixas: 50 },
+  muriqui: { nome: "Muriqui", caixas: 20 },
+  coroa_grande: { nome: "Coroa Grande", caixas: 15 },
+  paracambi: { nome: "Paracambi e região", caixas: 50 },
+};
+
+/** Lugar cuja rota depende de quantidade. Muriqui e Coroa Grande contam separados de Mangaratiba e Itaguaí. null = sem quantidade. */
+export function lugarDaRota(e: { cidade?: string | null; bairro?: string | null }, ponto?: Ponto | null): LugarDaRota | null {
+  if (regiaoDePreco(e) === "paracambi") return "paracambi";
+  const regiao = regiaoDoEndereco(e, ponto);
+  const texto = `${e.bairro ?? ""} ${e.cidade ?? ""}`;
+  if (regiao === "mangaratiba") return /\bmuriqui\b/i.test(texto) ? "muriqui" : "mangaratiba";
+  if (regiao === "itaguai") return /\bcoroa\s+grande\b/i.test(texto) ? "coroa_grande" : null;
+  return regiao === "angra" || regiao === "paraty" ? regiao : null;
 }
 
 /**
- * Regra do dono (27/12/2026): a rota só sai quando os pedidos da região somam esta quantidade de caixas, de 1 cliente ou de vários.
- * Não é pedido mínimo do cliente. Ele só definiu o número de Angra (Paraty vai na mesma rota); região nova entra aqui.
+ * Regra do dono (27/12/2026): onde a rota depende de quantidade, o cliente pede sem data ("se falarmos uma data o cliente vai
+ * encher o saco"). A equipe junta os pedidos, marca a rota e avisa o dia depois.
  */
-export const MINIMOS_DE_ROTA: { regioes: RegiaoId[]; lugar: string; caixas: number }[] = [{ regioes: ["angra", "paraty"], lugar: "Angra e Paraty", caixas: 100 }];
+export function semDataNoPedido(e: { cidade?: string | null; bairro?: string | null }): boolean {
+  return lugarDaRota(e) != null;
+}
 
 /**
  * Rota que a equipe está montando nesta semana (pedido do dono, 27/12/2026). Passado o último dia, o robô e o botão de aviso

@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import type { EstadoAcao } from "@/components/formulario";
 import { consultar, consultarUm, ehEstoqueInsuficiente, emTransacao, mensagemDoBanco } from "@/lib/db";
 import { ehUuid, lerCatalogo, lerConfig, lerRegras } from "@/lib/dados";
@@ -10,6 +11,7 @@ import { aplicarTabela, tabelaDoPedido } from "@/lib/regras/preco-regiao";
 import { dataValida } from "@/lib/regras/horario";
 import { descontoPedidoNaEdicao } from "@/lib/regras/primeiro-pedido";
 import { normalizarWhatsapp } from "@/lib/regras/telefone";
+import { vigiarRotas } from "@/lib/rotas-regiao";
 import { exigirEquipe, exigirUsuario } from "@/lib/sessao";
 import { ligarVendaAoLead } from "@/lib/venda-do-lead";
 
@@ -174,6 +176,7 @@ export async function salvarPedido(envio: EnvioPedido): Promise<RespostaPedido> 
   };
 
   try {
+    const conferirRotas = await vigiarRotas();
     const id = await emTransacao(async (q) => {
       const [r] = await q<{ id: string }>(`select salvar_pedido($1, $2, $3, $4, $5, $6) as id`, [
         envio.id ?? null,
@@ -192,6 +195,7 @@ export async function salvarPedido(envio: EnvioPedido): Promise<RespostaPedido> 
       return r.id;
     });
     if (envio.confirmar) await fecharLead(id);
+    after(conferirRotas);
     revalidatePath("/pedidos");
     revalidatePath("/");
     return { ok: true, id };
