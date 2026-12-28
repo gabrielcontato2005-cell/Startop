@@ -4,6 +4,7 @@ import { URL, conectar, criarUsuario, lote, salvarPedido, zerar } from "./ajuda"
 
 let usuario = "";
 vi.mock("server-only", () => ({}));
+vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/sessao", () => ({
   exigirEquipe: async () => ({ id: usuario, perfil: "dono" }),

@@ -10,6 +10,7 @@ import { formatarData } from "@/lib/regras/horario";
 import { codigoDoProduto, totalFoiMostrado } from "@/lib/regras/pedido-do-robo";
 import { TABELAS_DE_PRECO } from "@/lib/regras/preco-regiao";
 import { semDataNoPedido } from "@/lib/regras/rota-semanal";
+import { vigiarRotas } from "@/lib/rotas-regiao";
 
 // O robô lança no sistema o pedido que o cliente fechou na conversa (pedido do dono, 27/12/2026).
 // Entra como "novo", igual ao do catálogo: a equipe confere e confirma. Duas travas ficam aqui, não só no prompt:
@@ -42,7 +43,7 @@ export const FAZER_PEDIDO: Anthropic.Beta.BetaTool = {
       bairro: { type: "string" },
       cidade: { type: "string" },
       cep: { type: "string", description: "CEP, ou vazio" },
-      data: { type: "string", description: "Dia que o cliente prefere, no formato AAAA-MM-DD. Vazio na entrega em Angra dos Reis, Paraty e região" },
+      data: { type: "string", description: "Dia que o cliente prefere, no formato AAAA-MM-DD. Vazio na entrega onde não se fala dia (todos os lugares menos Itaguaí, Seropédica e Zona Oeste)" },
       observacao: { type: "string", description: "Ponto de referência ou algo que a equipe precisa saber, ou vazio" },
       cliente_confirmou: { type: "boolean", description: "true só quando o cliente já viu o resumo com o total e respondeu que pode fazer o pedido" },
     },
@@ -123,6 +124,7 @@ export async function fazerPedido(entrada: Entrada, c: Quem, site: string): Prom
   const cfg = await lerConfig();
   let resumo: ResumoPedido | null = null;
   try {
+    const conferirRotas = await vigiarRotas();
     const p = await criarPedidoCatalogo(dados, {
       origem: { utm_source: "whatsapp", utm_medium: "vendedor_ia" },
       nota: "🤖 Pedido feito pelo robô na conversa do WhatsApp, com o sim do cliente.",
@@ -153,11 +155,12 @@ export async function fazerPedido(entrada: Entrada, c: Quem, site: string): Prom
     });
     await consultar(`update whatsapp_contatos set etapa = 'fechou' where id = $1`, [c.id]);
     if (c.lead_atacado_id) await consultar(`update leads_atacado set status = 'fechado' where id = $1`, [c.lead_atacado_id]);
-    await avisarPedidoNovo(p, dados.loja, true).catch((e) => console.error("aviso pedido robô", e));
+    await avisarPedidoNovo(p, dados, true).catch((e) => console.error("aviso pedido robô", e));
+    await conferirRotas().catch((e) => console.error("aviso rota", e));
     return {
       fez: true,
       texto: `PEDIDO FEITO: nº ${p.numero}, total ${formatarReais(p.resumo.total_centavos)}. Diga ao cliente o número, que a equipe vai conferir o estoque e confirmar com ele por aqui${
-        dados.tipo === "entrega" ? (p.semData ? " e combinar o dia da entrega (não fale data)" : ` e confirmar o dia da rota (ele pediu ${formatarData(dados.data)})`) : ""
+        dados.tipo === "entrega" ? (p.semData ? ", que estamos juntando os pedidos da região para montar a rota o mais rápido possível e que a equipe avisa o dia com 1 dia de antecedência (não fale data)" : ` e confirmar o dia da rota (ele pediu ${formatarData(dados.data)})`) : ""
       }, e mande o link de acompanhamento: ${site}/pedir/p/${p.codigo}`,
     };
   } catch (e) {

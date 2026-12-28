@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { naRotaDaSemana, rotaDaSemanaAberta, semDataNoPedido } from "@/lib/regras/rota-semanal";
+import { lugarDaRota, naRotaDaSemana, rotaDaSemanaAberta, semDataNoPedido } from "@/lib/regras/rota-semanal";
 import { falasDaEquipe, type MensagemHistorico } from "@/lib/regras/whatsapp";
 
 describe("rota da semana", () => {
@@ -11,6 +11,22 @@ describe("rota da semana", () => {
     for (const cidade of ["Itaguaí", "Mangaratiba", "Barracão", null]) expect(naRotaDaSemana({ cidade })).toBe(false);
     expect(rotaDaSemanaAberta("2027-01-03")).toBe(true);
     expect(rotaDaSemanaAberta("2027-01-04")).toBe(false);
+  });
+});
+
+describe("lugar da rota", () => {
+  it("Muriqui e Coroa Grande contam separados; Itaguaí, Seropédica e Zona Oeste não têm quantidade", () => {
+    const de = (cidade: string | null, bairro = "") => lugarDaRota({ cidade, bairro });
+    expect(de("Mangaratiba", "MURIQUI")).toBe("muriqui");
+    expect(de("Mangaratiba", "Itacuruçá")).toBe("mangaratiba");
+    expect(de("Itaguai", "Coroa grande")).toBe("coroa_grande");
+    expect(de("Paraty", "Prainha mambucaba")).toBe("angra");
+    expect(de("Paraty", "Centro")).toBe("paraty");
+    expect(de("Japeri")).toBe("paracambi");
+    for (const [c, b] of [["Itaguaí", "Centro"], ["Seropédica", ""], ["Rio de Janeiro", "Santa Cruz"], [null, ""]] as const) {
+      expect(de(c, b)).toBeNull();
+      expect(semDataNoPedido({ cidade: c, bairro: b })).toBe(false);
+    }
   });
 });
 

@@ -112,7 +112,7 @@ describe.skipIf(!URL)("preço de Angra e Paraty nos pedidos", () => {
     expect((await ler()).subtotal).toBe(70000);
   });
 
-  it("Paracambi: R$ 84 com R$ 2 a menos em 10 caixas, com dia escolhido; alterar mantém a tabela", async () => {
+  it("Paracambi: R$ 84 com R$ 2 a menos em 10 caixas, sem data; alterar mantém a tabela", async () => {
     mapa.km = null; // não depende do mapa
     const paracambi = { cidade: "Paracambi", bairro: "Guarajuba" };
     expect(await pedir({ ...paracambi, preco_regiao: null })).toMatchObject({ ok: false, preco_regiao: "paracambi" });
@@ -121,7 +121,7 @@ describe.skipIf(!URL)("preço de Angra e Paraty nos pedidos", () => {
     expect(p).toMatchObject({ subtotal: 84000, desconto_caixas: 2000 });
     expect(p.observacoes).toContain(TABELAS_DE_PRECO.paracambi.nota);
     expect(p.observacoes).toContain("Quem vai receber: Ana · ");
-    expect(p.observacoes).not.toContain("Dia a combinar");
+    expect(p.observacoes).toContain("Dia a combinar");
     await idade("2027-01-05T12:00:00Z");
     expect(await acoes.alterarPedidoCatalogo({ codigo: p.codigo, tipo: "entrega", forma_pagamento: "pix", data: dia, itens: [{ produto_id: acai, quantidade: 10 }] })).toMatchObject({ ok: true });
     const depois = await ler();

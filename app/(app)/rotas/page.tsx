@@ -9,7 +9,7 @@ import { cidadeParaMapa, ehRegiao, nomeRegiao, pontoNaRegiao, ORDEM_REGIOES, est
 import { horariosDeChegada, linkNavegar, linksGoogleMaps, ordenarParadas, trechosEstimados, type Ponto, type Trecho } from "@/lib/regras/rota-dia";
 import { formatarWhatsapp, linkWhatsapp } from "@/lib/regras/telefone";
 import { localizarEndereco, textoEndereco, trechosPelaRua, type Endereco } from "@/lib/rota";
-import { resumoDaRota, rotasMontadas } from "@/lib/rotas-regiao";
+import { resumoDaRota, rotasJuntando, rotasMontadas } from "@/lib/rotas-regiao";
 import { exigirUsuario } from "@/lib/sessao";
 import { BotaoAvancar } from "../pedidos/botoes-status";
 import { marcarDegustacaoFeita } from "./acoes";
@@ -272,7 +272,7 @@ export default async function Rotas({ searchParams }: PageProps<"/rotas">) {
       ? { lat: Number(cfg.fabrica_lat), lng: Number(cfg.fabrica_lng) }
       : await localizarEndereco({ logradouro: cfg.fabrica_endereco, cidade: "Itaguaí", uf: "RJ", cep: cfg.fabrica_cep ?? "" });
 
-  const [todas, atrasadas, montadas] = await Promise.all([lerParadas(data, tipo, dono), lerAtrasadas(hoje), rotasMontadas(hoje, somarDias(hoje, 14))]);
+  const [todas, atrasadas, montadas, juntando] = await Promise.all([lerParadas(data, tipo, dono), lerAtrasadas(hoje), rotasMontadas(hoje, somarDias(hoje, 14)), rotasJuntando()]);
   const diasMontados = [...new Set(montadas.map((r) => r.data))];
   // cada região é uma rota; ?regiao=mangaratiba,angra junta duas no mesmo dia
   const comParada = ORDEM_REGIOES.filter((r) => todas.some((p) => p.regiao === r));
@@ -373,6 +373,27 @@ export default async function Rotas({ searchParams }: PageProps<"/rotas">) {
         ]}
         ativo={tipo}
       />
+
+      <details open className="mb-4 rounded-2xl bg-white/[0.04] p-4 ring-1 ring-white/10">
+        <summary className="cursor-pointer font-bold">📦 Juntando caixas para a rota sair</summary>
+        <div className="mt-3 space-y-3 text-sm">
+          {juntando.map((r) => (
+            <div key={r.lugar}>
+              <div className="flex justify-between gap-3">
+                <span className="font-semibold">{r.nome}</span>
+                <span className={`whitespace-nowrap tabular-nums ${r.caixas >= r.minimo ? "font-bold text-emerald-300" : "text-white/70"}`}>
+                  {r.caixas >= r.minimo ? "✅ Já dá para entregar · " : ""}
+                  {r.caixas} de {r.minimo}
+                </span>
+              </div>
+              <div className="mt-1 h-2 overflow-hidden rounded-full bg-black/40">
+                <div className={`h-full rounded-full ${r.caixas >= r.minimo ? "bg-emerald-400" : "bg-amarelo"}`} style={{ width: `${Math.min(100, (r.caixas / r.minimo) * 100)}%` }} />
+              </div>
+            </div>
+          ))}
+          <p className="text-xs text-white/50">Não entram os pedidos confirmados com dia que já passou: dê baixa ou remarque.</p>
+        </div>
+      </details>
 
       {diasMontados.length > 0 && (
         <details open className="mb-4 rounded-2xl bg-white/[0.04] p-4 ring-1 ring-white/10">
