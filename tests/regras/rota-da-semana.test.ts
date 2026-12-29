@@ -1,16 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { lugarDaRota, naRotaDaSemana, rotaDaSemanaAberta, semDataNoPedido } from "@/lib/regras/rota-semanal";
+import { lugarDaRota, ROTAS_AVISADAS, rotasAbertas, semDataNoPedido } from "@/lib/regras/rota-semanal";
 import { falasDaEquipe, type MensagemHistorico } from "@/lib/regras/whatsapp";
+
+const angra = ROTAS_AVISADAS.angra_paraty;
 
 describe("rota da semana", () => {
   it("vale para Angra e Paraty, até o prazo", () => {
     for (const cidade of ["Angra dos Reis (Ilha Grande)", "Paraty", "Prainha de Mambucaba - Paraty", "Japuíba"]) {
-      expect(naRotaDaSemana({ cidade })).toBe(true);
+      expect(angra.vale({ cidade })).toBe(true);
       expect(semDataNoPedido({ cidade })).toBe(true);
     }
-    for (const cidade of ["Itaguaí", "Mangaratiba", "Barracão", null]) expect(naRotaDaSemana({ cidade })).toBe(false);
-    expect(rotaDaSemanaAberta("2027-01-03")).toBe(true);
-    expect(rotaDaSemanaAberta("2027-01-04")).toBe(false);
+    for (const cidade of ["Itaguaí", "Mangaratiba", "Barracão", null]) expect(angra.vale({ cidade })).toBe(false);
+    expect(rotasAbertas("2027-01-03")).toEqual(["paracambi", "mangaratiba", "angra_paraty"]);
+    expect(rotasAbertas("2027-01-04")).toEqual(["paracambi", "mangaratiba"]);
+  });
+
+  it("Paracambi já vem marcada; as vizinhas entram na lista desmarcadas; Seropédica fica fora", () => {
+    const { vale, marcado } = ROTAS_AVISADAS.paracambi;
+    for (const cidade of ["Paracambi centro", "Lages - Paracambi"]) expect([vale({ cidade }), marcado({ cidade })]).toEqual([true, true]);
+    for (const cidade of ["Mendes", "Japeri"]) expect([vale({ cidade }), marcado({ cidade })]).toEqual([true, false]);
+    expect(vale({ cidade: "Seropédica" })).toBe(false);
+    const m = ROTAS_AVISADAS.mangaratiba;
+    for (const cidade of ["Mangaratiba", "Muriqui", "Itacuruçá", "Conceição de Jacareí"]) expect(m.vale({ cidade })).toBe(true);
+    expect(m.vale({ cidade: "Coroa Grande" })).toBe(false);
   });
 });
 
