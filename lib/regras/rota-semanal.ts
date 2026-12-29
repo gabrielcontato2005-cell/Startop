@@ -1,4 +1,4 @@
-import { regiaoDoEndereco, type RegiaoId } from "./regioes";
+import { regiaoDoEndereco } from "./regioes";
 import type { Ponto } from "./rota-dia";
 
 /**
@@ -57,26 +57,63 @@ export function semDataNoPedido(e: { cidade?: string | null; bairro?: string | n
   return lugarDaRota(e) != null;
 }
 
+type Endereco = { cidade?: string | null; bairro?: string | null };
+
+type RotaAvisada = {
+  lugar: string;
+  /** último dia em que o botão funciona; é interno, o cliente não vê data */
+  ate: string;
+  /** nome do modelo na Meta; também marca quem já recebeu */
+  modelo: string;
+  corpo: string;
+  vale: (e: Endereco) => boolean;
+  /** quem já vem marcado para receber; os outros aparecem na lista e o dono escolhe */
+  marcado: (e: Endereco) => boolean;
+  /** lista também quem já comprou e não tem pedido aberto, sempre desmarcado: a equipe costuma chamar esses pelo próprio WhatsApp */
+  chama_clientes: boolean;
+};
+
 /**
- * Rota que a equipe está montando nesta semana (pedido do dono, 27/12/2026). Passado o último dia, o robô e o botão de aviso
- * param sozinhos. Para uma rota nova: trocar o prazo e o nome do modelo (o nome também marca quem já recebeu).
+ * Rotas que a equipe está montando (pedidos do dono: Angra e Paraty em 27/12/2026, Paracambi e Mangaratiba em 28/12/2026). Quem envia é o dono,
+ * em WhatsApp → Avisar da rota. Para uma rota nova: outra entrada, com outro nome de modelo.
  */
-export const ROTA_DA_SEMANA = {
-  regioes: ["angra", "paraty"] as RegiaoId[],
-  lugar: "Angra e Paraty",
-  ate: "2027-01-03",
-  modelo: "rota_angra_paraty_jan27",
-  corpo:
-    "Oi, {{1}}! Esta semana estamos montando uma rota para Angra e Paraty. Você já pode deixar seu pedido, e com 1 dia de antecedência entramos em contato para avisar da entrega. Quer que eu monte seu pedido?",
-} as const;
+export const ROTAS_AVISADAS = {
+  paracambi: {
+    lugar: "Paracambi e região",
+    ate: "2027-01-31",
+    modelo: "rota_paracambi_jan27",
+    corpo:
+      "Oi, {{1}}! Aqui é da StarTop. Estamos montando uma rota para Paracambi e região, e você já pode deixar seu pedido para entrar nela. Vamos entregar o mais rápido possível. Quer que eu monte seu pedido?",
+    vale: emParacambi,
+    marcado: (e) => /\bparacambi\b/.test(limpar(`${e.bairro ?? ""} ${e.cidade ?? ""}`)),
+    chama_clientes: true,
+  },
+  mangaratiba: {
+    lugar: "Mangaratiba e região",
+    ate: "2027-01-31",
+    modelo: "rota_mangaratiba_jan27",
+    corpo:
+      "Oi, {{1}}! Aqui é da StarTop. Estamos montando uma rota para Mangaratiba e região, e você já pode deixar seu pedido para entrar nela. Vamos entregar o mais rápido possível. Quer que eu monte seu pedido?",
+    vale: (e) => regiaoDoEndereco(e) === "mangaratiba",
+    marcado: () => true,
+    chama_clientes: true,
+  },
+  angra_paraty: {
+    lugar: "Angra e Paraty",
+    ate: "2027-01-03",
+    modelo: "rota_angra_paraty_jan27",
+    corpo:
+      "Oi, {{1}}! Esta semana estamos montando uma rota para Angra e Paraty. Você já pode deixar seu pedido, e com 1 dia de antecedência entramos em contato para avisar da entrega. Quer que eu monte seu pedido?",
+    vale: (e) => ["angra", "paraty"].includes(regiaoDoEndereco(e) ?? ""),
+    marcado: () => true,
+    chama_clientes: false,
+  },
+} satisfies Record<string, RotaAvisada>;
 
-export function rotaDaSemanaAberta(hoje: string): boolean {
-  return hoje <= ROTA_DA_SEMANA.ate;
-}
+export type RotaAvisadaId = keyof typeof ROTAS_AVISADAS;
 
-export function naRotaDaSemana(e: { cidade?: string | null; bairro?: string | null }): boolean {
-  const regiao = regiaoDoEndereco(e);
-  return regiao != null && ROTA_DA_SEMANA.regioes.includes(regiao);
+export function rotasAbertas(hoje: string): RotaAvisadaId[] {
+  return (Object.keys(ROTAS_AVISADAS) as RotaAvisadaId[]).filter((id) => hoje <= ROTAS_AVISADAS[id].ate);
 }
 
 /**

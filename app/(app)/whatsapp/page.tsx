@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Abas, Aviso, Cartao, Etiqueta, Numero, Pagina, Vazio } from "@/components/ui";
 import { consultar, consultarUm } from "@/lib/db";
 import { formatarDataHora, hojeSP } from "@/lib/regras/horario";
-import { rotaDaSemanaAberta } from "@/lib/regras/rota-semanal";
+import { rotasAbertas } from "@/lib/regras/rota-semanal";
 import { formatarWhatsapp } from "@/lib/regras/telefone";
 import { exigirEquipe } from "@/lib/sessao";
 import { whatsappConfigurado } from "@/lib/whatsapp/api";
@@ -91,7 +91,7 @@ export default async function Whatsapp({ searchParams }: PageProps<"/whatsapp">)
               👋 1ª mensagem
             </Link>
           )}
-          {u.perfil === "dono" && rotaDaSemanaAberta(hojeSP()) && (
+          {u.perfil === "dono" && rotasAbertas(hojeSP()).length > 0 && (
             <Link href="/whatsapp/rota" className="whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium text-violet-200 ring-1 ring-violet-400/40">
               🚚 Avisar da rota
             </Link>
